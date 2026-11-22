@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { ANSWER_LANG_LABELS, detectLanguage, matchRule, pickAnswerWithLang, renderAnswer, withPhotoLink, type ReplyRule } from "@/lib/airbnb/rules";
 import type { AirbnbReplyRule, Property } from "@/types/database";
 import { fillFoodVariables, type FoodPlace } from "@/lib/food/places";
-import { fillGroupVariables, type FoodGroup, type FoodGroupItem } from "@/lib/food/groups";
+import { fillGroupVariables, groupTextsToTranslate, type FoodGroup, type FoodGroupItem } from "@/lib/food/groups";
 
 type PropertyBits = Pick<Property, "id" | "name" | "wifi_ssid" | "wifi_password" | "checkin_time" | "checkout_time" | "address">;
 
@@ -50,6 +50,32 @@ export default function RuleTester({ propertyId, refreshKey = 0 }: { propertyId:
     };
   }, [supabase, propertyId, refreshKey]);
 
+  // 한국어가 아닌 답장이면 그룹 문구·메모를 번역해 실제 발송과 같게 보여 준다.
+  const [translated, setTranslated] = useState<{ key: string; map: Map<string, string> } | null>(null);
+  const need = useMemo(() => {
+    if (!message.trim()) return null;
+    const m = matchRule(message, rules as ReplyRule[]);
+    if (!m) return null;
+    const picked = pickAnswerWithLang(m.rule, message);
+    if (picked.answerLang === "ko") return null;
+    const texts = groupTextsToTranslate(picked.text, groups, groupItems, food);
+    return texts.length ? { lang: picked.answerLang, texts, key: `${picked.answerLang}|${texts.join("\u0000")}` } : null;
+  }, [message, rules, groups, groupItems, food]);
+  useEffect(() => {
+    if (!need || translated?.key === need.key) return;
+    let cancelled = false;
+    fetch("/api/translate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ texts: need.texts, target: need.lang }) })
+      .then((r) => r.json())
+      .then((d: { translations?: string[] }) => {
+        if (cancelled || !d.translations) return;
+        setTranslated({ key: need.key, map: new Map(need.texts.map((t, i) => [t, d.translations![i]])) });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [need, translated?.key]);
+
   const result = useMemo(() => {
     if (!message.trim()) return null;
     const detected = detectLanguage(message);
@@ -68,10 +94,10 @@ export default function RuleTester({ propertyId, refreshKey = 0 }: { propertyId:
       address: property?.address,
     });
     // 실제 발송과 같은 규칙: 예약 확정 게스트에게만 링크(장소 지도·규칙 사진)를 붙인다.
-    const withFood = fillGroupVariables(fillFoodVariables(text, food.filter((x) => !x.hidden), picked.answerLang, booked), groups, groupItems, food, picked.answerLang, booked);
+    const withFood = fillGroupVariables(fillFoodVariables(text, food.filter((x) => !x.hidden), picked.answerLang, booked), groups, groupItems, food, picked.answerLang, booked, translated?.map);
     const withLink = booked && typeof window !== "undefined" ? withPhotoLink(withFood, m.rule, window.location.origin, picked.answerLang) : withFood;
     return { matched: m.rule, text: withLink, detected, answerLang: picked.answerLang };
-  }, [message, rules, property, guestName, food, groups, groupItems, booked]);
+  }, [message, rules, property, guestName, food, groups, groupItems, booked, translated]);
 
   if (loading) return <div className="p-8 text-sm text-gray-500">불러오는 중...</div>;
 

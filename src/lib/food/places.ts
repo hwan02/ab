@@ -162,7 +162,7 @@ export function hoursNote(p: GPlace, _situation?: Situation): { ko: string | nul
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
-  return { ko: best, en: best };
+  return { ko: best, en: localizeHours(best, "en") };
 }
 
 /**
@@ -245,24 +245,57 @@ export const FOOD_LIST_SIZE = 5;
  * 한 상황의 목록을 답장 문장으로. links=true 면 구글 지도 링크(추적 파라미터 제거)를 줄 아래에 붙인다.
  * 예약 확정 전 게스트에게는 링크를 넣지 않는다(false). 문자열(사이트 주소)이면 <사이트>/m/<장소 id> 우회 링크.
  */
-export function renderFoodList(places: FoodPlace[], lang: Lang, size = FOOD_LIST_SIZE, links: boolean | string = false): string {
+export function renderFoodList(
+  places: FoodPlace[],
+  lang: Lang,
+  size = FOOD_LIST_SIZE,
+  links: boolean | string = false,
+  translated?: ReadonlyMap<string, string>
+): string {
   const visible = places.filter((p) => !p.hidden).sort((a, b) => a.sort_order - b.sort_order).slice(0, size);
   if (visible.length === 0) return "";
   const ko = lang === "ko";
   return visible
     .map((p, i) => {
-      const name = !ko && p.name_en ? p.name_en : p.name;
-      const parts = [name];
-      if (p.walk_minutes) parts.push(ko ? `도보 ${p.walk_minutes}분` : `${p.walk_minutes} min walk`);
+      const parts = [placeName(p, lang)];
+      if (p.walk_minutes) parts.push(WALK[lang](p.walk_minutes));
       if (p.rating) parts.push(`★${Number(p.rating).toFixed(1)}`);
-      const hours = ko ? p.hours_note : p.hours_note_en ?? p.hours_note;
+      const hours = localizeHours(lang === "en" ? p.hours_note_en ?? p.hours_note : p.hours_note, lang);
       if (hours) parts.push(hours);
-      if (p.note && ko) parts.push(p.note);
+      const note = p.note?.trim() ? (ko ? p.note.trim() : translated?.get(p.note.trim())) : null;
+      if (note) parts.push(note);
       const line = `${i + 1}. ${parts.join(" · ")}`;
       const link = typeof links === "string" && links && p.id ? `${links.replace(/\/$/, "")}/m/${p.id}` : links === true ? cleanMapsUrl(p.maps_url) : null;
       return link ? `${line}\n   ${link}` : line;
     })
     .join("\n");
+}
+
+const WALK: Record<Lang, (m: number) => string> = {
+  ko: (m) => `도보 ${m}분`,
+  en: (m) => `${m} min walk`,
+  zh: (m) => `步行${m}分钟`,
+  ja: (m) => `徒歩${m}分`,
+};
+
+/** 이름: 한국어는 한글 이름, 영어는 영어 이름, 중국어·일본어는 영어 이름 + (한글 간판 이름). */
+function placeName(p: FoodPlace, lang: Lang): string {
+  if (lang === "ko" || !p.name_en) return p.name;
+  if (lang === "en") return p.name_en;
+  return p.name_en === p.name ? p.name : `${p.name_en} (${p.name})`;
+}
+
+/**
+ * 저장된 영업시간 표기("11:00-익일 10:00", "24시간")를 답장 언어로. 예전에 영어 칸에도
+ * 한국어 "익일"이 저장된 행이 있어 렌더할 때 바꾼다.
+ */
+export function localizeHours(h: string | null, lang: Lang): string | null {
+  if (!h) return null;
+  if (lang === "ko") return h;
+  if (h === "24시간" || h === "Open 24h") return { en: "Open 24h", zh: "24小时", ja: "24時間" }[lang];
+  const m = h.match(/^(\d{1,2}:\d{2})-익일 (\d{1,2}:\d{2})$/);
+  if (!m) return h;
+  return { en: `${m[1]}-${m[2]} (next day)`, zh: `${m[1]}-次日${m[2]}`, ja: `${m[1]}-翌${m[2]}` }[lang];
 }
 
 /** 답변 안의 {맛집:상황} 을 목록으로 바꾼다. 해당 상황 목록이 비어 있으면 그 변수만 지운다. */

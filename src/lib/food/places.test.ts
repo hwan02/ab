@@ -124,3 +124,22 @@ test("cleanMapsUrl: cid 만 남겨 짧게", async () => {
   assert.equal(cleanMapsUrl(null), null);
   assert.equal(renderFoodList([fp({ name: "A", maps_url: "https://maps.google.com/?cid=1&g_mp=x" })], "ko", 5, true), "1. A · 도보 5분 · ★4.4 · 새벽 2시까지\n   https://maps.google.com/?cid=1");
 });
+
+test("다국어 목록: 중국어·일본어 라벨, 영어+한글 이름, 익일·24시간 표기", async () => {
+  const { localizeHours } = await import("./places.ts");
+  assert.equal(localizeHours("11:00-익일 10:00", "en"), "11:00-10:00 (next day)");
+  assert.equal(localizeHours("11:00-익일 10:00", "zh"), "11:00-次日10:00");
+  assert.equal(localizeHours("11:00-익일 10:00", "ja"), "11:00-翌10:00");
+  assert.equal(localizeHours("11:00-익일 10:00", "ko"), "11:00-익일 10:00");
+  assert.equal(localizeHours("24시간", "zh"), "24小时");
+  assert.equal(localizeHours("12:00-24:00", "zh"), "12:00-24:00");
+  const list = [fp({ name: "새마을식당", name_en: "Saemaul", hours_note: "11:00-익일 10:00", hours_note_en: "11:00-익일 10:00", note: "줄 김" })];
+  assert.equal(renderFoodList(list, "zh"), "1. Saemaul (새마을식당) · 步行5分钟 · ★4.4 · 11:00-次日10:00");
+  assert.equal(renderFoodList(list, "ja", 5, false, new Map([["줄 김", "行列あり"]])), "1. Saemaul (새마을식당) · 徒歩5分 · ★4.4 · 11:00-翌10:00 · 行列あり");
+  assert.equal(renderFoodList(list, "en"), "1. Saemaul · 5 min walk · ★4.4 · 11:00-10:00 (next day)");
+});
+
+test("hoursNote: 영어 칸에는 익일 대신 (next day)", () => {
+  const p = place("x", { regularOpeningHours: { periods: [{ open: pt(1, 11), close: pt(2, 10) }] } });
+  assert.deepEqual(hoursNote(p), { ko: "11:00-익일 10:00", en: "11:00-10:00 (next day)" });
+});

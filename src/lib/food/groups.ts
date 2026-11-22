@@ -33,8 +33,18 @@ export function hasGroupVariable(text: string): boolean {
   return /\{장소:[^}]+\}/.test(text);
 }
 
-/** 그룹 하나를 답장 문장으로: 문구(있으면) + 번호 목록. 항목 메모가 있으면 장소 메모 대신 쓴다. */
-export function renderGroup(group: FoodGroup, items: FoodGroupItem[], places: FoodPlace[], lang: Lang, links: boolean | string = false): string {
+/**
+ * 그룹 하나를 답장 문장으로: 문구(있으면) + 번호 목록. 항목 메모가 있으면 장소 메모 대신 쓴다.
+ * 한국어가 아닌 답장은 translated(한국어 원문 → 번역)에서 문구·메모를 찾고, 번역이 없으면 그 문구·메모는 뺀다.
+ */
+export function renderGroup(
+  group: FoodGroup,
+  items: FoodGroupItem[],
+  places: FoodPlace[],
+  lang: Lang,
+  links: boolean | string = false,
+  translated?: ReadonlyMap<string, string>
+): string {
   const byId = new Map(places.map((p) => [p.id, p]));
   const list = items
     .filter((it) => it.group_id === group.id)
@@ -44,9 +54,27 @@ export function renderGroup(group: FoodGroup, items: FoodGroupItem[], places: Fo
       return p ? { ...p, note: it.note ?? p.note, sort_order: i, hidden: false } : null;
     })
     .filter((p): p is FoodPlace => !!p);
-  const body = renderFoodList(list, lang, GROUP_LIST_SIZE, links);
+  const body = renderFoodList(list, lang, GROUP_LIST_SIZE, links, translated);
   if (!body) return "";
-  return group.intro?.trim() && lang === "ko" ? `${group.intro.trim()}\n${body}` : body;
+  const ko = group.intro?.trim();
+  const intro = ko ? (lang === "ko" ? ko : translated?.get(ko)) : null;
+  return intro ? `${intro}\n${body}` : body;
+}
+
+/** 답변의 {장소:그룹} 을 다른 언어로 채울 때 번역이 필요한 한국어 문구·메모. */
+export function groupTextsToTranslate(text: string, groups: FoodGroup[], items: FoodGroupItem[], places: FoodPlace[]): string[] {
+  const names = new Set([...text.matchAll(GROUP_TOKEN_RE)].map((m) => m[1].trim()));
+  const used = groups.filter((g) => names.has(g.name.trim()));
+  const byId = new Map(places.map((p) => [p.id, p]));
+  const out = new Set<string>();
+  for (const g of used) {
+    if (g.intro?.trim()) out.add(g.intro.trim());
+    for (const it of items.filter((x) => x.group_id === g.id)) {
+      const note = (it.note ?? byId.get(it.food_place_id)?.note)?.trim();
+      if (note) out.add(note);
+    }
+  }
+  return [...out];
 }
 
 /** 답변 안의 {장소:그룹이름} 을 그룹 목록으로. 없는 그룹·빈 그룹은 지운다. */
@@ -56,12 +84,13 @@ export function fillGroupVariables(
   items: FoodGroupItem[],
   places: FoodPlace[],
   lang: Lang,
-  links: boolean | string = false
+  links: boolean | string = false,
+  translated?: ReadonlyMap<string, string>
 ): string {
   return text
     .replace(GROUP_TOKEN_RE, (_m, name: string) => {
       const g = groups.find((x) => x.name.trim() === name.trim());
-      return g ? renderGroup(g, items, places, lang, links) : "";
+      return g ? renderGroup(g, items, places, lang, links, translated) : "";
     })
     .replace(/\n{3,}/g, "\n\n")
     .trim();

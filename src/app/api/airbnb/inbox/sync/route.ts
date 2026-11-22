@@ -21,7 +21,8 @@ import { matchRule, renderAnswer, type ReplyRule, pickAnswerWithLang, withPhotoL
 import { matchProperty, twinKey, type MatchReason, isInquiryThread } from "@/lib/airbnb/sync";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fillFoodVariables, hasFoodVariable, type FoodPlace } from "@/lib/food/places";
-import { fillGroupVariables, hasGroupVariable, type FoodGroup, type FoodGroupItem } from "@/lib/food/groups";
+import { fillGroupVariables, groupTextsToTranslate, hasGroupVariable, type FoodGroup, type FoodGroupItem } from "@/lib/food/groups";
+import { translateFromKo } from "@/lib/i18n/translateServer";
 import { PRODUCT_NAME } from "@/lib/airbnb/brand";
 
 export const dynamic = "force-dynamic";
@@ -414,7 +415,12 @@ async function applyRules(supabase: Admin, mailId: string, properties: PropertyR
       ]);
       const gids = ((g ?? []) as FoodGroup[]).map((x) => x.id);
       const { data: it } = gids.length ? await supabase.from("food_group_items").select("*").in("group_id", gids) : { data: [] };
-      text = fillGroupVariables(text, (g ?? []) as FoodGroup[], (it ?? []) as FoodGroupItem[], (f ?? []) as FoodPlace[], picked.answerLang, booked);
+      const groups = (g ?? []) as FoodGroup[];
+      const groupItems = (it ?? []) as FoodGroupItem[];
+      const places = (f ?? []) as FoodPlace[];
+      const lang = picked.answerLang;
+      const translated = lang === "ko" ? undefined : await translateFromKo(supabase, groupTextsToTranslate(text, groups, groupItems, places), lang);
+      text = fillGroupVariables(text, groups, groupItems, places, lang, booked, translated);
     }
     if (rule.photo_url && booked) {
       text = withPhotoLink(text, rule, appBaseUrl(), picked.answerLang);

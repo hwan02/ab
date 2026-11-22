@@ -54,3 +54,15 @@ test("reorder: 드래그한 항목을 새 위치로", () => {
   assert.deepEqual(reorder(list, "a", 2).map((x) => x.id), ["b", "c", "a"]);
   assert.deepEqual(reorder(list, "zz", 0), list);
 });
+
+test("renderGroup: 다른 언어는 번역된 문구·메모를 쓰고, 번역이 없으면 문구를 뺀다", async () => {
+  const { renderGroup: rg, groupTextsToTranslate } = await import("./groups.ts");
+  const g = { id: "g", property_id: "p", name: "맛집", intro: "근처 맛집이에요!", keywords: [], sort_order: 0 };
+  const items = [{ id: "i", group_id: "g", food_place_id: "f", note: "줄 김", sort_order: 0 }];
+  const places = [{ id: "f", situation: "best", google_place_id: null, name: "포차", name_en: "Pocha", category: null, walk_minutes: 5, rating: 4.4, rating_count: 1, hours_note: null, hours_note_en: null, maps_url: null, note: null, sort_order: 0, hidden: false }] as never;
+  assert.deepEqual(groupTextsToTranslate("{장소:맛집}", [g], items, places), ["근처 맛집이에요!", "줄 김"]);
+  const zh = new Map([["근처 맛집이에요!", "附近的美食！"], ["줄 김", "排队长"]]);
+  assert.equal(rg(g, items, places, "zh", false, zh), "附近的美食！\n1. Pocha (포차) · 步行5分钟 · ★4.4 · 排队长");
+  assert.equal(rg(g, items, places, "zh"), "1. Pocha (포차) · 步行5分钟 · ★4.4");
+  assert.equal(rg(g, items, places, "ko"), "근처 맛집이에요!\n1. 포차 · 도보 5분 · ★4.4 · 줄 김");
+});
