@@ -60,7 +60,7 @@ export default async function HostGuidePage() {
                 <>체크인·체크아웃 시간.</>,
               ]}
             />
-            <Tip>다 쓰면 맨 아래 [등록하기]를 눌러요. 나중에 숙소 화면 아래 [숙소 정보]에서 고칠 수 있어요.</Tip>
+            <Tip>다 쓰면 맨 아래 [등록하기]를 눌러요. 나중에 숙소 메뉴의 [숙소 정보]에서 고칠 수 있어요.</Tip>
           </Step>
 
           <Step n={2} title="에어비앤비에서 포포톡 초대하기">
@@ -108,7 +108,7 @@ export default async function HostGuidePage() {
 
           <Step n={3} title="자동응답 규칙 만들기">
             <p>
-              규칙은 <b>“게스트가 이 단어를 쓰면, 이렇게 답한다”</b>는 짝이에요. 숙소 화면 아래 <b>[자동응답]</b>을 눌러요.
+              규칙은 <b>“게스트가 이 단어를 쓰면, 이렇게 답한다”</b>는 짝이에요. 숙소 메뉴의 <b>[자동응답]</b>을 눌러요.
             </p>
             <Shot
               src="/guide/03-rules.webp"
@@ -162,7 +162,7 @@ export default async function HostGuidePage() {
 
           <Step n={5} title="맛집 추천 목록 만들기">
             <p>
-              숙소 화면 아래 <b>[장소]</b>를 눌러요.
+              숙소 메뉴의 <b>[장소]</b>를 눌러요.
             </p>
             <Shot
               src="/guide/06-places.webp"
@@ -188,7 +188,7 @@ export default async function HostGuidePage() {
 
           <Step n={6} title="수신함에서 답장 보내기">
             <p>
-              숙소 화면 아래 <b>[수신함]</b>을 눌러요.
+              숙소 메뉴의 <b>[수신함]</b>을 눌러요.
             </p>
             <Shot
               src="/guide/08-inbox.webp"
