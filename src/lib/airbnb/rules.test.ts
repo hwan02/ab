@@ -177,6 +177,10 @@ test("pickAnswer: 원문 언어별 답변 → 영어 → 한국어 순", () => {
   assert.equal(pickAnswer(koOnly, "hello there"), "한");
   assert.equal(pickAnswer(koOnly, "请问最近的地铁站"), "한");
   assert.deepEqual(pickAnswerForLang(koOnly, "ja"), { text: "한", answerLang: "ko" });
+  // 변수뿐인 답변(장소 목록)은 변수가 언어별로 채워지므로 게스트 언어로 쓴다
+  const place = rule({ answer: "{장소:맛집}" });
+  assert.deepEqual(pickAnswerForLang(place, "zh"), { text: "{장소:맛집}", answerLang: "zh" });
+  assert.deepEqual(pickAnswerForLang(place, "en"), { text: "{장소:맛집}", answerLang: "en" });
   assert.equal(isKoreanOriginal("请问最近的地铁站"), false);
   assert.equal(isKoreanOriginal("체크인 몇 시에요?"), true);
 });

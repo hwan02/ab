@@ -5,14 +5,15 @@ import { createClient } from "@/lib/supabase/client";
 import { Textarea } from "@/components/ui/Textarea";
 import { Input } from "@/components/ui/Input";
 import { cn } from "@/lib/utils";
-import { ANSWER_LANG_LABELS, detectLanguage, matchRule, pickAnswerWithLang, renderAnswer, withPhotoLink, type ReplyRule } from "@/lib/airbnb/rules";
+import { ANSWER_LANG_LABELS, detectLanguage, pickAnswerForLang, renderAnswer, withPhotoLink, type ReplyRule } from "@/lib/airbnb/rules";
+import { planReply } from "@/lib/airbnb/plan";
 import type { AirbnbReplyRule, Property } from "@/types/database";
 import { fillFoodVariables, type FoodPlace } from "@/lib/food/places";
 import { fillGroupVariables, groupTextsToTranslate, type FoodGroup, type FoodGroupItem } from "@/lib/food/groups";
 
 type PropertyBits = Pick<Property, "id" | "name" | "wifi_ssid" | "wifi_password" | "checkin_time" | "checkout_time" | "address">;
 
-/** 자동응답 > 테스트 탭. 게스트 메시지를 넣어 보면 감지 언어 · 매칭 규칙 · 나갈 답변을 미리 본다. 매칭·렌더는 rules.ts 그대로. */
+/** 자동응답 > 테스트 탭. 게스트 메시지를 넣어 보면 감지 언어 · 매칭 규칙 · 나갈 답변을 미리 본다. 매칭·렌더는 plan.ts·rules.ts 그대로. */
 export default function RuleTester({ propertyId, refreshKey = 0 }: { propertyId: string; refreshKey?: number }) {
   const supabase = useMemo(() => createClient(), []);
 
@@ -50,17 +51,23 @@ export default function RuleTester({ propertyId, refreshKey = 0 }: { propertyId:
     };
   }, [supabase, propertyId, refreshKey]);
 
+  // 실제 발송과 같은 순서: 답할 규칙 고르기 → 이번 메시지 언어 감지 → 규칙마다 그 언어 답변.
+  const plan = useMemo(() => {
+    if (!message.trim()) return null;
+    const p = planReply(message, rules as ReplyRule[]);
+    const detected = detectLanguage(p.focus || message);
+    return { ...p, detected, picked: p.matches.map((m) => ({ rule: m.rule, ...pickAnswerForLang(m.rule, detected) })) };
+  }, [message, rules]);
+
   // 한국어가 아닌 답장이면 그룹 문구·메모를 번역해 실제 발송과 같게 보여 준다.
   const [translated, setTranslated] = useState<{ key: string; map: Map<string, string> } | null>(null);
   const need = useMemo(() => {
-    if (!message.trim()) return null;
-    const m = matchRule(message, rules as ReplyRule[]);
-    if (!m) return null;
-    const picked = pickAnswerWithLang(m.rule, message);
-    if (picked.answerLang === "ko") return null;
-    const texts = groupTextsToTranslate(picked.text, groups, groupItems, food);
-    return texts.length ? { lang: picked.answerLang, texts, key: `${picked.answerLang}|${texts.join("\u0000")}` } : null;
-  }, [message, rules, groups, groupItems, food]);
+    const foreign = plan?.picked.filter((p) => p.answerLang !== "ko") ?? [];
+    if (foreign.length === 0) return null;
+    const lang = foreign[0].answerLang;
+    const texts = [...new Set(foreign.filter((p) => p.answerLang === lang).flatMap((p) => groupTextsToTranslate(p.text, groups, groupItems, food)))];
+    return texts.length ? { lang, texts, key: `${lang}|${texts.join("\u0000")}` } : null;
+  }, [plan, groups, groupItems, food]);
   useEffect(() => {
     if (!need || translated?.key === need.key) return;
     let cancelled = false;
@@ -77,27 +84,26 @@ export default function RuleTester({ propertyId, refreshKey = 0 }: { propertyId:
   }, [need, translated?.key]);
 
   const result = useMemo(() => {
-    if (!message.trim()) return null;
-    const detected = detectLanguage(message);
-    const m = matchRule(message, rules as ReplyRule[]);
-    if (!m) return { matched: null, text: "", detected, answerLang: detected };
-    const picked = pickAnswerWithLang(m.rule, message);
-    const text = renderAnswer(picked.text, {
-      guestName: guestName.trim() || "게스트",
-      propertyName: property?.name,
-      checkIn: "2026-12-23",
-      checkOut: "2026-12-27",
-      checkinTime: property?.checkin_time,
-      checkoutTime: property?.checkout_time,
-      wifiSsid: property?.wifi_ssid,
-      wifiPassword: property?.wifi_password,
-      address: property?.address,
+    if (!plan) return null;
+    const texts = plan.picked.map(({ rule, text: template, answerLang }) => {
+      const text = renderAnswer(template, {
+        guestName: guestName.trim() || "게스트",
+        propertyName: property?.name,
+        checkIn: "2026-12-23",
+        checkOut: "2026-12-27",
+        checkinTime: property?.checkin_time,
+        checkoutTime: property?.checkout_time,
+        wifiSsid: property?.wifi_ssid,
+        wifiPassword: property?.wifi_password,
+        address: property?.address,
+      });
+      // 실제 발송과 같은 규칙: 예약 확정 게스트에게만 링크(장소 지도·규칙 사진)를 붙인다.
+      const withFood = fillGroupVariables(fillFoodVariables(text, food.filter((x) => !x.hidden), answerLang, booked), groups, groupItems, food, answerLang, booked, translated?.map);
+      return booked && typeof window !== "undefined" ? withPhotoLink(withFood, rule, window.location.origin, answerLang) : withFood;
     });
-    // 실제 발송과 같은 규칙: 예약 확정 게스트에게만 링크(장소 지도·규칙 사진)를 붙인다.
-    const withFood = fillGroupVariables(fillFoodVariables(text, food.filter((x) => !x.hidden), picked.answerLang, booked), groups, groupItems, food, picked.answerLang, booked, translated?.map);
-    const withLink = booked && typeof window !== "undefined" ? withPhotoLink(withFood, m.rule, window.location.origin, picked.answerLang) : withFood;
-    return { matched: m.rule, text: withLink, detected, answerLang: picked.answerLang };
-  }, [message, rules, property, guestName, food, groups, groupItems, booked, translated]);
+    const answerLang = plan.picked[0]?.answerLang ?? plan.detected;
+    return { rules: plan.picked.map((p) => p.rule), unanswered: plan.unanswered, text: texts.join("\n\n"), detected: plan.detected, answerLang };
+  }, [plan, property, guestName, food, groups, groupItems, booked, translated]);
 
   if (loading) return <div className="p-8 text-sm text-gray-500">불러오는 중...</div>;
 
@@ -135,8 +141,23 @@ export default function RuleTester({ propertyId, refreshKey = 0 }: { propertyId:
             <dt className="text-gray-500">감지 언어</dt>
             <dd className="font-medium text-gray-900">{ANSWER_LANG_LABELS[result.detected]}</dd>
             <dt className="text-gray-500">매칭 규칙</dt>
-            <dd className={cn("font-medium", result.matched ? "text-gray-900" : "text-gray-400")}>{result.matched ? result.matched.name : "없음"}</dd>
-            {result.matched && (
+            <dd className={cn("font-medium", result.rules.length ? "text-gray-900" : "text-gray-400")}>
+              {result.rules.length ? result.rules.map((r) => r.name).join(" + ") : "없음"}
+            </dd>
+            {result.unanswered.length > 0 && (
+              <>
+                <dt className="text-gray-500">규칙 없는 질문</dt>
+                <dd className="text-amber-700">
+                  <ul className="space-y-0.5">
+                    {result.unanswered.map((q) => (
+                      <li key={q}>“{q}”</li>
+                    ))}
+                  </ul>
+                  <p className="mt-1 text-xs text-gray-500">이런 질문이 섞이면 자동 발송 모드여도 보내지 않고 수신함에 확인 대기로 둡니다.</p>
+                </dd>
+              </>
+            )}
+            {result.rules.length > 0 && (
               <>
                 <dt className="text-gray-500">답변 언어</dt>
                 <dd className="font-medium text-gray-900">
@@ -148,7 +169,7 @@ export default function RuleTester({ propertyId, refreshKey = 0 }: { propertyId:
           </dl>
           <div className="px-4 py-3">
             <p className="mb-1 text-xs text-gray-500">나갈 답변</p>
-            {result.matched ? (
+            {result.rules.length ? (
               <p className="whitespace-pre-wrap text-sm text-gray-900">{result.text}</p>
             ) : (
               <p className="text-sm text-gray-400">없음</p>

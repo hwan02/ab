@@ -202,11 +202,15 @@ function nonEmpty(s: string | null | undefined): string | null {
   return s && s.trim() ? s : null;
 }
 
-/** 언어별 답변을 고른다: answer_{lang} → answer_en → answer(한국어). 실제로 쓰인 언어도 돌려준다. */
+/**
+ * 언어별 답변을 고른다: answer_{lang} → answer_en → answer(한국어). 실제로 쓰인 언어도 돌려준다.
+ * 답변이 변수뿐이면("{장소:맛집}") 변수가 언어별로 채워지므로 한국어 답변을 게스트 언어로 쓴다.
+ */
 export function pickAnswerForLang(rule: ReplyRule, lang: AnswerLang): { text: string; answerLang: AnswerLang } {
   if (lang !== "ko") {
     const own = lang === "en" ? nonEmpty(rule.answer_en) : lang === "zh" ? nonEmpty(rule.answer_zh) : nonEmpty(rule.answer_ja);
     if (own) return { text: own, answerLang: lang };
+    if (!rule.answer.replace(/\{[^{}\n]+\}/g, "").trim()) return { text: rule.answer, answerLang: lang };
     const en = nonEmpty(rule.answer_en);
     if (en) return { text: en, answerLang: "en" };
   }

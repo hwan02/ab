@@ -17,7 +17,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { fetchAirbnbMails } from "@/lib/airbnb/mail/imap";
 import { parseAirbnbMail, type ParsedAirbnbMail } from "@/lib/airbnb/mail/parse";
 import { isAirbnbReplyAddress, sendAirbnbReply } from "@/lib/airbnb/mail/smtp";
-import { matchRule, renderAnswer, type ReplyRule, pickAnswerWithLang, withPhotoLink } from "@/lib/airbnb/rules";
+import { detectLanguage, pickAnswerForLang, renderAnswer, type AnswerLang, type ReplyRule, withPhotoLink } from "@/lib/airbnb/rules";
+import { guestMessages, planReply } from "@/lib/airbnb/plan";
 import { matchProperty, twinKey, type MatchReason, isInquiryThread } from "@/lib/airbnb/sync";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fillFoodVariables, hasFoodVariable, type FoodPlace } from "@/lib/food/places";
@@ -42,8 +43,6 @@ interface PropertyRow {
   address: string | null;
   auto_reply_mode: "off" | "confirm" | "auto";
 }
-
-const REACTION_RE = /에 반응\([^)]*\)했습니다\.?$|reacted (?:with )?.{0,4} to /i;
 
 type Outcome =
   | { kind: "auto_sent"; ruleName: string; text: string }
@@ -352,8 +351,9 @@ interface MailRow {
 }
 
 /**
- * 메일 한 건에 규칙을 적용한다. 매칭되면 답변을 채우고(status=drafted),
- * 숙소가 자동 발송 모드이고 회신 주소가 있으면 바로 보낸다(status=replied, auto_sent=true).
+ * 메일 한 건에 규칙을 적용한다(답할 규칙 고르기는 src/lib/airbnb/plan.ts). 질문마다 맞는 규칙의 답을 이어
+ * 붙여 채우고(status=drafted), 숙소가 자동 발송 모드이고 회신 주소가 있으면 바로 보낸다(status=replied, auto_sent=true).
+ * 규칙이 없는 질문이 섞여 있으면 답을 채워 두기만 하고 보내지 않는다.
  * 이미 매칭된 행(회신 주소가 나중에 보강된 경우)은 발송 단계만 다시 본다.
  */
 async function applyRules(supabase: Admin, mailId: string, properties: PropertyRow[]): Promise<Outcome> {
@@ -372,65 +372,41 @@ async function applyRules(supabase: Admin, mailId: string, properties: PropertyR
   if (!mail.message_text) return { kind: "needs_reply", note: "메시지 본문 없음" };
 
   // 게스트가 이모지 반응만 한 경우("'…'에 반응(❤️)했습니다"): 답장할 내용이 없으니 무시 처리
-  if (REACTION_RE.test(mail.message_text.trim())) {
+  if (guestMessages(mail.message_text).length === 0) {
     await supabase.from("airbnb_inbound_mails").update({ status: "ignored" }).eq("id", mail.id);
     return { kind: "skipped" };
   }
 
-  let rule: ReplyRule | null = null;
+  const { data: ruleRows } = await supabase.from("airbnb_reply_rules").select("*").eq("property_id", property.id).eq("enabled", true);
+  const plan = planReply(mail.message_text, (ruleRows ?? []) as ReplyRule[]);
+  const pending = plan.unanswered.length > 0 ? `규칙 없는 질문 ${plan.unanswered.length}개: ${plan.unanswered.map((q) => `“${q.slice(0, 80)}”`).join(" ")}` : undefined;
+
+  let used = plan.matches.map((m) => m.rule);
   let text = mail.draft_reply ?? "";
 
   if (mail.matched_rule_id && text) {
-    const { data: r } = await supabase.from("airbnb_reply_rules").select("*").eq("id", mail.matched_rule_id).maybeSingle();
-    rule = (r as ReplyRule | null) ?? null;
-  }
-
-  if (!rule) {
-    const { data: rules } = await supabase.from("airbnb_reply_rules").select("*").eq("property_id", property.id).eq("enabled", true);
-    const m = matchRule(mail.message_text, (rules ?? []) as ReplyRule[]);
-    if (!m) return { kind: "needs_reply" };
-    rule = m.rule;
-    const picked = pickAnswerWithLang(rule, mail.message_text);
-    text = renderAnswer(picked.text, {
-      guestName: mail.guest_name,
-      propertyName: property.name,
-      checkIn: mail.check_in,
-      checkOut: mail.check_out,
-      checkinTime: property.checkin_time,
-      checkoutTime: property.checkout_time,
-      wifiSsid: property.wifi_ssid,
-      wifiPassword: property.wifi_password,
-      address: property.address,
-    });
+    // 이미 답을 채운 행: 답은 그대로 두고 발송 여부만 다시 본다
+    if (!used.some((r) => r.id === mail.matched_rule_id)) {
+      const { data: r } = await supabase.from("airbnb_reply_rules").select("*").eq("id", mail.matched_rule_id).maybeSingle();
+      if (r) used = [r as ReplyRule];
+    }
+  } else {
+    if (used.length === 0) return { kind: "needs_reply", note: pending };
     // 예약 확정 전 게스트에게는 링크·사진이 막혀 메시지가 걸러질 수 있으므로 링크는 확정 예약 스레드에만 붙인다.
     const booked = !(await inquiryThread(supabase, mail));
-    if (hasFoodVariable(text)) {
-      const { data: food } = await supabase.from("food_places").select("*").eq("property_id", property.id).eq("hidden", false);
-      text = fillFoodVariables(text, (food ?? []) as FoodPlace[], picked.answerLang, booked);
-    }
-    if (hasGroupVariable(text)) {
-      const [{ data: g }, { data: f }] = await Promise.all([
-        supabase.from("food_groups").select("*").eq("property_id", property.id),
-        supabase.from("food_places").select("*").eq("property_id", property.id),
-      ]);
-      const gids = ((g ?? []) as FoodGroup[]).map((x) => x.id);
-      const { data: it } = gids.length ? await supabase.from("food_group_items").select("*").in("group_id", gids) : { data: [] };
-      const groups = (g ?? []) as FoodGroup[];
-      const groupItems = (it ?? []) as FoodGroupItem[];
-      const places = (f ?? []) as FoodPlace[];
-      const lang = picked.answerLang;
-      const translated = lang === "ko" ? undefined : await translateFromKo(supabase, groupTextsToTranslate(text, groups, groupItems, places), lang);
-      text = fillGroupVariables(text, groups, groupItems, places, lang, booked, translated);
-    }
-    if (rule.photo_url && booked) {
-      text = withPhotoLink(text, rule, appBaseUrl(), picked.answerLang);
-    }
-    await supabase.from("airbnb_inbound_mails").update({ matched_rule_id: rule.id, draft_reply: text, status: "drafted" }).eq("id", mail.id);
+    const lang = detectLanguage(plan.focus);
+    const answers = await Promise.all(used.map((rule) => composeAnswer(supabase, rule, lang, mail, property, booked)));
+    text = answers.join("\n\n");
+    await supabase.from("airbnb_inbound_mails").update({ matched_rule_id: used[0].id, draft_reply: text, status: "drafted" }).eq("id", mail.id);
   }
+  if (used.length === 0) return { kind: "needs_reply", note: pending };
+  const rule = used[0];
+  const ruleName = used.map((r) => r.name).join(" + ");
 
-  if (property.auto_reply_mode !== "auto") return { kind: "ready", ruleName: rule.name, text };
+  if (property.auto_reply_mode !== "auto") return { kind: "ready", ruleName, text, note: pending };
+  if (pending) return { kind: "ready", ruleName, text, note: `${pending} · 자동 발송 안 함` };
   if (!isAirbnbReplyAddress(mail.reply_to)) {
-    return { kind: "ready", ruleName: rule.name, text, note: "회신 주소가 아직 없음 (스레드 메일 대기)" };
+    return { kind: "ready", ruleName, text, note: "회신 주소가 아직 없음 (스레드 메일 대기)" };
   }
 
   // 같은 스레드에 같은 규칙으로 1시간 내 두 번 보내지 않는다
@@ -443,7 +419,7 @@ async function applyRules(supabase: Admin, mailId: string, properties: PropertyR
       .eq("auto_sent", true)
       .gte("sent_at", new Date(Date.now() - 60 * 60 * 1000).toISOString())
       .limit(1);
-    if (dup && dup.length > 0) return { kind: "ready", ruleName: rule.name, text, note: "같은 답변을 1시간 내 이미 보냄" };
+    if (dup && dup.length > 0) return { kind: "ready", ruleName, text, note: "같은 답변을 1시간 내 이미 보냄" };
   }
 
   // 발송 경쟁 방어: 겹친 크론 실행이나 호스트의 수동 발송과 같은 행을 두 번 보내지 않도록
@@ -463,17 +439,57 @@ async function applyRules(supabase: Admin, mailId: string, properties: PropertyR
     console.error("[airbnb sync] auto send failed", mail.id, e instanceof Error ? e.message : e);
     // 선점을 되돌려 호스트가 수신함에서 다시 보낼 수 있게 한다
     await supabase.from("airbnb_inbound_mails").update({ status: "drafted", replied_at: null, auto_sent: false }).eq("id", mail.id);
-    return { kind: "ready", ruleName: rule.name, text, note: "발송 실패: " + (e instanceof Error ? e.message : String(e)) };
+    return { kind: "ready", ruleName, text, note: "발송 실패: " + (e instanceof Error ? e.message : String(e)) };
   }
 
   await supabase.from("airbnb_inbound_mails").update({ sent_reply: text, sent_at: now }).eq("id", mail.id);
-  const { data: cur } = await supabase.from("airbnb_reply_rules").select("hit_count").eq("id", rule.id).maybeSingle();
-  await supabase
-    .from("airbnb_reply_rules")
-    .update({ hit_count: ((cur?.hit_count as number | undefined) ?? 0) + 1, last_hit_at: now })
-    .eq("id", rule.id);
+  for (const r of used) {
+    const { data: cur } = await supabase.from("airbnb_reply_rules").select("hit_count").eq("id", r.id).maybeSingle();
+    await supabase
+      .from("airbnb_reply_rules")
+      .update({ hit_count: ((cur?.hit_count as number | undefined) ?? 0) + 1, last_hit_at: now })
+      .eq("id", r.id);
+  }
 
-  return { kind: "auto_sent", ruleName: rule.name, text };
+  return { kind: "auto_sent", ruleName, text };
+}
+
+/** 규칙 하나의 답: 게스트 언어 답변 → 변수 채우기 → 장소 목록 → 사진 링크. */
+async function composeAnswer(supabase: Admin, rule: ReplyRule, lang: AnswerLang, mail: MailRow, property: PropertyRow, booked: boolean): Promise<string> {
+  const picked = pickAnswerForLang(rule, lang);
+  let text = renderAnswer(picked.text, {
+    guestName: mail.guest_name,
+    propertyName: property.name,
+    checkIn: mail.check_in,
+    checkOut: mail.check_out,
+    checkinTime: property.checkin_time,
+    checkoutTime: property.checkout_time,
+    wifiSsid: property.wifi_ssid,
+    wifiPassword: property.wifi_password,
+    address: property.address,
+  });
+  if (hasFoodVariable(text)) {
+    const { data: food } = await supabase.from("food_places").select("*").eq("property_id", property.id).eq("hidden", false);
+    text = fillFoodVariables(text, (food ?? []) as FoodPlace[], picked.answerLang, booked);
+  }
+  if (hasGroupVariable(text)) {
+    const [{ data: g }, { data: f }] = await Promise.all([
+      supabase.from("food_groups").select("*").eq("property_id", property.id),
+      supabase.from("food_places").select("*").eq("property_id", property.id),
+    ]);
+    const gids = ((g ?? []) as FoodGroup[]).map((x) => x.id);
+    const { data: it } = gids.length ? await supabase.from("food_group_items").select("*").in("group_id", gids) : { data: [] };
+    const groups = (g ?? []) as FoodGroup[];
+    const groupItems = (it ?? []) as FoodGroupItem[];
+    const places = (f ?? []) as FoodPlace[];
+    const answerLang = picked.answerLang;
+    const translated = answerLang === "ko" ? undefined : await translateFromKo(supabase, groupTextsToTranslate(text, groups, groupItems, places), answerLang);
+    text = fillGroupVariables(text, groups, groupItems, places, answerLang, booked, translated);
+  }
+  if (rule.photo_url && booked) {
+    text = withPhotoLink(text, rule, appBaseUrl(), picked.answerLang);
+  }
+  return text;
 }
 
 // ---------------------------------------------------------------------------
