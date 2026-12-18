@@ -45,7 +45,7 @@ test("키워드 부분 일치로 규칙을 찾는다", () => {
   assert.deepEqual(m?.matchedKeywords, ["wifi", "비밀번호"]);
 });
 
-test("여러 규칙이 걸리면 우선순위, 그다음 걸린 키워드 수로 고른다", () => {
+test("여러 규칙이 걸리면 우선순위, 걸린 키워드 수, 키워드 길이 순으로 고른다", () => {
   // a 도 1개("짐 맡")는 걸린다. 같은 우선순위면 걸린 키워드 수가 많은 b(2개)가 이긴다.
   const a = rule({ id: "a", keywords: ["짐 맡"], priority: 0 });
   const b = rule({ id: "b", keywords: ["체크인", "짐 맡"], priority: 0 });
@@ -58,6 +58,11 @@ test("여러 규칙이 걸리면 우선순위, 그다음 걸린 키워드 수로
   // 우선순위·키워드 수가 같으면 먼저 등록한 것
   const a2 = rule({ id: "a2", keywords: ["짐 맡"], priority: 0 });
   assert.equal(matchRule(msg, [a, a2])?.rule.id, "a");
+  // 수까지 같으면 더 긴(구체적인) 키워드가 걸린 쪽
+  // "몇 시에"·"몇시에" 는 띄어쓰기만 달라 한 개로 센다
+  const cin = rule({ id: "cin", keywords: ["체크인", "몇 시에", "몇시에"], priority: 8 });
+  const cout = rule({ id: "cout", keywords: ["체크아웃"], priority: 8 });
+  assert.equal(matchRule("체크아웃 몇시에요?", [cin, cout])?.rule.id, "cout");
 });
 
 test("비활성 규칙과 빈 키워드는 무시, 못 찾으면 null", () => {

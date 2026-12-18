@@ -8,7 +8,8 @@
  *         "arrive" 는 "arriving" 에 걸린다. 글자 사이 구분자(공백·하이픈 등)는 단어 안 1개, 단어 사이 3개까지만 본다.
  *       - 한글·한자 등 키워드는 소문자로 바꾸고 공백·문장부호를 없앤 뒤 부분 일치.
  *       - 한글 1글자 키워드("짐")는 앞뒤가 한글이 아닐 때만 걸린다. "아침" 의 "침" 같은 오탐을 막는다.
- *       여러 규칙이 걸리면 priority 가 높은 것, 같으면 더 많은 키워드가 걸린 것, 그래도 같으면 먼저 등록한 것.
+ *       여러 규칙이 걸리면 priority 가 높은 것, 같으면 더 많은 키워드가 걸린 것, 그다음 걸린 키워드가 더 긴 것
+ *       ("체크아웃 몇시에요" 는 "몇시에" 보다 "체크아웃"), 그래도 같으면 먼저 등록한 것.
  * 언어: 게스트 원문 언어를 ko/en/zh/ja 로 감지하고 그 언어의 answer_{lang} 을 보낸다. 없으면 en, 그것도 없으면 ko.
  * 렌더: 답변 안의 {게스트이름} {숙소명} {체크인} {체크아웃} {체크인시간} {체크아웃시간}
  *       {와이파이이름} {와이파이비밀번호} {주소} 를 채운다. 값이 없으면 빈 문자열.
@@ -157,13 +158,25 @@ export function matchRule(message: string, rules: ReplyRule[]): MatchResult | nu
   let best: (MatchResult & { index: number }) | null = null;
   rules.forEach((rule, index) => {
     if (!rule.enabled) return;
-    const matched = rule.keywords.map((k) => k.trim()).filter((k) => keywordMatches(body, k));
+    // "몇 시에"·"몇시에" 처럼 띄어쓰기만 다른 키워드는 한 개로 센다.
+    const seen = new Set<string>();
+    const matched = rule.keywords
+      .map((k) => k.trim())
+      .filter((k) => keywordMatches(body, k))
+      .filter((k) => {
+        const n = normalizeForMatch(k);
+        if (seen.has(n)) return false;
+        seen.add(n);
+        return true;
+      });
     if (matched.length === 0) return;
     const candidate = { rule, matchedKeywords: matched, index };
+    const len = (ks: string[]) => ks.reduce((n, k) => n + normalizeForMatch(k).length, 0);
     if (
       !best ||
       rule.priority > best.rule.priority ||
-      (rule.priority === best.rule.priority && matched.length > best.matchedKeywords.length)
+      (rule.priority === best.rule.priority && matched.length > best.matchedKeywords.length) ||
+      (rule.priority === best.rule.priority && matched.length === best.matchedKeywords.length && len(matched) > len(best.matchedKeywords))
     ) {
       best = candidate;
     }

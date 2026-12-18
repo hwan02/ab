@@ -10,6 +10,7 @@
  *   더 궁금한 점 있으시면 편하게 말씀해 주세요!   ← 맺음말. 답이 이미 그런 말로 끝나면 넣지 않는다.
  *
  * 감사·인사 답장 하나만 나갈 때는 그대로 보낸다(“저도 감사합니다 :)” 앞에 인사를 붙이면 어색하다).
+ * “:)” 는 한 통에 한 번만 남긴다(보통 인사 줄). 답 안의 나머지는 마침표로 바꾼다.
  */
 
 import type { AnswerLang } from "./rules.ts";
@@ -30,6 +31,25 @@ const CLOSING: Record<AnswerLang, string> = {
 
 const NUMBERS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣"];
 
+const PERIOD: Record<AnswerLang, string> = { ko: ".", en: ".", zh: "。", ja: "。" };
+
+/** “:)” 와 그 앞 글자. 규칙 답마다 붙어 있어서 그대로 이으면 한 통에 서너 번 나온다. */
+const SMILEY_RE = /(\S)?[ \t]*:\)/g;
+
+/** 한 통에 “:)” 는 한 번만. 인사에 이미 웃음이 있으면(seen) 답 안의 것은 모두 마침표로 바꾼다. */
+function keepOneSmiley(parts: string[], seen: boolean, lang: AnswerLang): string[] {
+  return parts.map((p) =>
+    p.replace(SMILEY_RE, (m, prev: string | undefined) => {
+      if (!seen) {
+        seen = true;
+        return m;
+      }
+      if (!prev) return "";
+      return /[.!?~。！？)]/.test(prev) ? prev : prev + PERIOD[lang];
+    }),
+  );
+}
+
 /** 답이 인사로 시작하는지. 그러면 따로 인사를 붙이지 않는다. */
 const STARTS_WITH_GREETING = /^\s*(?:\S{1,20}\s*님[,!]?\s*)?(?:안녕|반갑|hi\b|hello|hey|dear|你好|您好|こんにちは|こんばんは)/i;
 
@@ -48,12 +68,14 @@ export function displayGuestName(name: string | null | undefined): string | null
 }
 
 export function composeReply(answers: string[], lang: AnswerLang, guestName?: string | null): string {
-  const parts = answers.map((a) => a.trim()).filter(Boolean);
-  if (parts.length === 0) return "";
-  if (parts.length === 1 && SOCIAL_ANSWER.test(parts[0])) return parts[0];
+  const trimmed = answers.map((a) => a.trim()).filter(Boolean);
+  if (trimmed.length === 0) return "";
+  if (trimmed.length === 1 && SOCIAL_ANSWER.test(trimmed[0])) return trimmed[0];
 
   const out: string[] = [];
-  if (!STARTS_WITH_GREETING.test(parts[0])) out.push(GREETING[lang](displayGuestName(guestName)));
+  const greet = !STARTS_WITH_GREETING.test(trimmed[0]);
+  if (greet) out.push(GREETING[lang](displayGuestName(guestName)));
+  const parts = keepOneSmiley(trimmed, greet, lang);
   if (parts.length === 1) out.push(parts[0]);
   else parts.forEach((p, i) => out.push(`${NUMBERS[i] ?? `${i + 1}.`} ${p}`));
   const tail = parts[parts.length - 1].slice(-80);
