@@ -39,6 +39,7 @@ export default async function HostGuidePage() {
           <Step n={1} title="숙소 등록하기">
             <Shot
               src="/guide/01-home.webp"
+              height={600}
               alt="내 숙소 화면"
               items={[
                 <>
@@ -68,6 +69,7 @@ export default async function HostGuidePage() {
             </p>
             <Shot
               src="/guide/10-airbnb-cohost.webp"
+              height={680}
               alt="에어비앤비 공동 호스트 화면"
               items={[
                 <>
@@ -77,6 +79,7 @@ export default async function HostGuidePage() {
             />
             <Shot
               src="/guide/11-airbnb-invite-option.webp"
+              height={450}
               alt="공동 호스트 추가 방법 고르기"
               start={2}
               items={[
@@ -189,6 +192,7 @@ export default async function HostGuidePage() {
             </p>
             <Shot
               src="/guide/08-inbox.webp"
+              height={400}
               alt="수신함 화면"
               items={[
                 <>답해야 할 메시지만 모아 보여요.</>,
@@ -267,18 +271,14 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
 }
 
 /** 휴대폰 화면 캡처 한 장과, 사진 속 빨간 번호와 같은 번호의 설명. 넓은 화면에서는 나란히 놓는다. */
-function Shot({ src, alt, items, start = 1 }: { src: string; alt: string; items: React.ReactNode[]; start?: number }) {
+function Shot({ src, alt, items, start = 1, height = 844 }: { src: string; alt: string; items: React.ReactNode[]; start?: number; height?: number }) {
   return (
     <figure className="flex flex-col gap-4 sm:flex-row sm:items-start sm:gap-6">
-      {/* eslint-disable-next-line @next/next/no-img-element -- 정적 캡처(public/guide), 크기 고정 */}
-      <img
-        src={src}
-        alt={alt}
-        width={390}
-        height={844}
-        loading="lazy"
-        className="mx-auto w-full max-w-[260px] shrink-0 rounded-2xl border border-gray-200 shadow-sm sm:mx-0"
-      />
+      {/* 폭 제한은 감싸는 상자에 둔다. globals.css 의 img { max-width: 100% } 가 Tailwind 유틸리티보다 앞선다. */}
+      <div className="mx-auto w-full max-w-[260px] shrink-0 sm:mx-0">
+        {/* eslint-disable-next-line @next/next/no-img-element -- 정적 캡처(public/guide), 크기 고정 */}
+        <img src={src} alt={alt} width={390} height={height} loading="lazy" className="h-auto w-full rounded-2xl border border-gray-200 shadow-sm" />
+      </div>
       <figcaption>
         <ol className="space-y-3">
           {items.map((item, i) => (
