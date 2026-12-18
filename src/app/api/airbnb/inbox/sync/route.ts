@@ -253,6 +253,8 @@ async function run(opts: RunOptions) {
       const id = data[0].id as string;
       if (key) seen.set(key, { id, reply_to: mail.replyTo });
       const outcome = await applyRules(supabase, id, propertyList, hostRepliedAt);
+      // 호스트가 이미 보낸 메시지·이모지 반응만 든 메일은 알릴 게 없다
+      if (parsed.kind === "message" && parsed.messageText && guestMessages(parsed.messageText).length === 0) continue;
       outcomes.push({ mail: summarize(parsed), propertyId: property?.id ?? null, propertyName: property?.name ?? null, outcome, mapping });
     }
   }
@@ -413,6 +415,20 @@ async function applyRules(supabase: Admin, mailId: string, properties: PropertyR
   if (!mail || mail.kind !== "message") return { kind: "skipped" };
   if (mail.status === "replied" || mail.status === "ignored" || mail.auto_sent) return { kind: "skipped" };
 
+  // 다른 호스트가 이미 보낸 메시지(이 메일의 마지막 메시지가 호스트, 또는 같은 배치에 더 나중의 호스트 메시지):
+  // 숙소를 못 찾은 메일이어도 답할 게 없으니 먼저 처리한다.
+  const repliedLater = !!mail.thread_id && (hostRepliedAt?.get(mail.thread_id) ?? 0) > Date.parse(mail.received_at ?? "");
+  if (mail.message_text && (repliedLater || lastSender(mail.message_text) === "host")) {
+    await markAnsweredByHost(supabase, mail);
+    return { kind: "skipped" };
+  }
+
+  // 게스트가 이모지 반응만 한 경우("'…'에 반응(❤️)했습니다"): 답장할 내용이 없으니 무시 처리
+  if (mail.message_text && guestMessages(mail.message_text).length === 0) {
+    await supabase.from("airbnb_inbound_mails").update({ status: "ignored" }).eq("id", mail.id);
+    return { kind: "skipped" };
+  }
+
   const property = properties.find((p) => p.id === mail.property_id);
   if (!property) return { kind: "needs_reply", note: "숙소를 찾지 못함 (에어비앤비 리스팅 제목 확인)" };
   if (property.auto_reply_mode === "off") return { kind: "skipped" };
@@ -420,19 +436,6 @@ async function applyRules(supabase: Admin, mailId: string, properties: PropertyR
 
   // 같은 스레드의 그 전 메시지는 이 메일로 넘어간다(호스트가 앱에서 답했거나, 안 읽었으면 이 메일에 다시 묶여 왔다)
   await closeEarlierInThread(supabase, mail);
-
-  // 다른 호스트가 앱에서 이미 답한 대화(이 메일의 마지막 메시지가 호스트, 또는 같은 배치에 더 나중의 호스트 메시지)
-  const repliedLater = !!mail.thread_id && (hostRepliedAt?.get(mail.thread_id) ?? 0) > Date.parse(mail.received_at ?? "");
-  if (repliedLater || lastSender(mail.message_text) === "host") {
-    await markAnsweredByHost(supabase, mail);
-    return { kind: "skipped" };
-  }
-
-  // 게스트가 이모지 반응만 한 경우("'…'에 반응(❤️)했습니다"): 답장할 내용이 없으니 무시 처리
-  if (guestMessages(mail.message_text).length === 0) {
-    await supabase.from("airbnb_inbound_mails").update({ status: "ignored" }).eq("id", mail.id);
-    return { kind: "skipped" };
-  }
 
   const { data: ruleRows } = await supabase.from("airbnb_reply_rules").select("*").eq("property_id", property.id).eq("enabled", true);
   const plan = planReply(mail.message_text, (ruleRows ?? []) as ReplyRule[]);

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { guestMessages, isCourtesy, isQuestion, lastSender, planReply, sentences } from "./plan.ts";
+import { guestMessages, isCourtesy, isHostOnly, isQuestion, lastSender, planReply, sentences } from "./plan.ts";
 import type { ReplyRule } from "./rules.ts";
 
 const rule = (id: string, keywords: string[], priority = 0): ReplyRule => ({
@@ -138,4 +138,12 @@ test("공동 호스트 메일: 다른 호스트가 보낸 메시지 뒤의 게�
   assert.equal(lastSender(mixed), "guest");
   // 게스트 질문 뒤에 호스트가 답한 메일: 답할 것 없음
   assert.deepEqual(ids(`와이파이 비번 뭐예요?\n\nYEON\n\n호스트\n\n체크인 전에 보내드려요`), []);
+});
+
+test("isHostOnly: 호스트가 보낸 메시지만 든 메일", () => {
+  assert.equal(isHostOnly("YEON\n\n호스트\n\n네 감사해요^^"), true);
+  assert.equal(isHostOnly("YEON\n\n호스트\n\n3층이에요\n\nYEON\n\n호스트\n\n엘리베이터는 없어요"), true);
+  assert.equal(isHostOnly("엘리베이터 있나요?\n\nYEON\n\n호스트\n\n없어요"), false);
+  assert.equal(isHostOnly("엘리베이터 있나요?"), false);
+  assert.equal(isHostOnly(null), false);
 });

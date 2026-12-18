@@ -75,6 +75,13 @@ export function lastSender(text: string): Sender | null {
   return messages.length ? messages[messages.length - 1].sender : null;
 }
 
+/** 호스트(소유자·공동 호스트)가 보낸 메시지만 든 메일. 게스트 말이 없어 수신함에 보일 필요가 없다. */
+export function isHostOnly(text: string | null | undefined): boolean {
+  if (!text) return false;
+  const messages = threadMessages(text);
+  return messages.length > 0 && messages.every((m) => m.sender === "host");
+}
+
 /** 답할 게스트 메시지. 마지막 호스트 메시지 뒤의 것만. 오래된 것부터. */
 export function guestMessages(text: string): string[] {
   const messages = threadMessages(text);

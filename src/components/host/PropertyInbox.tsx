@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { Textarea } from "@/components/ui/Textarea";
 import { cn } from "@/lib/utils";
+import { isHostOnly } from "@/lib/airbnb/plan";
 import type { AirbnbInboundMail, AirbnbMailKind } from "@/types/database";
 
 /**
@@ -74,7 +75,8 @@ interface Props {
 }
 
 export default function PropertyInbox({ initialMails, propertyNames }: Props) {
-  const [mails, setMails] = useState<AirbnbInboundMail[]>(initialMails);
+  // 호스트가 이미 보낸 메시지(공동 호스트 숙소의 소유자 메시지 등)만 든 메일은 답할 게 없으니 목록에서 뺀다.
+  const [mails, setMails] = useState<AirbnbInboundMail[]>(() => initialMails.filter((m) => !(m.kind === "message" && isHostOnly(m.message_text))));
   const [tab, setTab] = useState<Tab>("todo");
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
