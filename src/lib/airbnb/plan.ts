@@ -1,8 +1,10 @@
 /**
  * 게스트 메시지 메일 한 통에 어떤 규칙들로 답할지 정한다. 순수 함수라 서버 동기화와 자동응답 테스트 탭이 같이 쓴다.
  *
- * 1. 메일 본문을 게스트 메시지 단위로 나눈다. 에어비앤비는 호스트가 아직 안 읽은 메시지를 오래된 것부터
+ * 1. 메일 본문을 메시지 단위로 나눈다. 에어비앤비는 호스트가 아직 안 읽은 메시지를 오래된 것부터
  *    "본문 / 이름 / 예약자 / 본문 …" 으로 묶어 보낸다. 이모지 반응("'…'에 반응(😊)했습니다.")은 뺀다.
+ *    공동 호스트 계정에는 다른 호스트가 보낸 메시지("이름 / 호스트")도 섞여 오는데, 그 앞 메시지들은
+ *    이미 답한 것이므로 마지막 호스트 메시지 뒤의 게스트 메시지만 본다.
  * 2. 이번에 답할 메시지만 남긴다. 호스트가 앱에서 이미 답한 질문에 다시 답하지 않으려는 것이다.
  *    - 맨 끝 메시지가 질문 없는 인사("알겠습니다, 감사합니다")면 그 인사에만 답한다.
  *    - 중간에 그런 인사 메시지가 있으면 그 앞은, "네, …"·"감사합니다. …"로 시작하는 메시지가 있으면 그 앞은
@@ -27,8 +29,14 @@ export interface ReplyPlan {
 
 const TRANSLATION_LABEL_RE = /원문에서 자동 번역된 메시지\s*[:：]?/;
 
-/** 묶음 메일에서 메시지 사이의 "이름 / 예약자" 줄. */
-const SENDER_LINES_RE = /\n[ \t]*\n[^\n]{1,60}\n[ \t]*\n(?:예약자|Booker|Guest)[ \t]*(?:\n|$)/i;
+/**
+ * 묶음 메일에서 메시지 앞의 "이름 / 역할" 머리. 게스트는 "예약자", 숙소 소유자·공동 호스트는 "호스트".
+ * 첫 게스트 메시지의 머리는 파서가 떼고, 호스트 메시지의 머리는 남긴다(src/lib/airbnb/mail/parse.ts).
+ */
+const SENDER_HEADER_RE = /(?:^|\n[ \t]*\n)[ \t]*[^\n]{1,60}\n[ \t]*\n[ \t]*(예약자|Booker|Guest|호스트|공동 ?호스트|Host|Co-?host)[ \t]*(?=\n|$)/gi;
+const HOST_ROLE_RE = /^(?:호스트|공동 ?호스트|Host|Co-?host)$/i;
+
+export type Sender = "guest" | "host";
 
 /** 게스트가 호스트 메시지에 이모지로 반응만 한 메시지. */
 export const REACTION_RE = /에 반응\([^)]*\)했습니다\.?$|reacted (?:with )?.{0,4} to /i;
@@ -46,12 +54,32 @@ function stripInquiryNotice(text: string): string {
     .join("\n\n");
 }
 
-/** 메일 본문을 게스트 메시지 단위로 나눈다. 오래된 것부터. 반응 메시지와 에어비앤비 안내문은 뺀다. */
+/** 메일 본문을 보낸 사람별 메시지로 나눈다. 오래된 것부터. 반응 메시지와 에어비앤비 안내문은 뺀다. */
+export function threadMessages(text: string): { sender: Sender; text: string }[] {
+  const body = stripInquiryNotice(text);
+  const out: { sender: Sender; text: string }[] = [];
+  let sender: Sender = "guest";
+  let from = 0;
+  for (const m of body.matchAll(SENDER_HEADER_RE)) {
+    out.push({ sender, text: body.slice(from, m.index).trim() });
+    sender = HOST_ROLE_RE.test(m[1]) ? "host" : "guest";
+    from = m.index + m[0].length;
+  }
+  out.push({ sender, text: body.slice(from).trim() });
+  return out.filter((m) => m.text && !REACTION_RE.test(m.text));
+}
+
+/** 마지막 메시지를 보낸 쪽. 호스트면 이미 답한 대화라 보낼 답이 없다. */
+export function lastSender(text: string): Sender | null {
+  const messages = threadMessages(text);
+  return messages.length ? messages[messages.length - 1].sender : null;
+}
+
+/** 답할 게스트 메시지. 마지막 호스트 메시지 뒤의 것만. 오래된 것부터. */
 export function guestMessages(text: string): string[] {
-  return stripInquiryNotice(text)
-    .split(SENDER_LINES_RE)
-    .map((p) => p.trim())
-    .filter((p) => p && !REACTION_RE.test(p));
+  const messages = threadMessages(text);
+  const lastHost = messages.map((m) => m.sender).lastIndexOf("host");
+  return messages.slice(lastHost + 1).map((m) => m.text);
 }
 
 /** 번역 블록이 있으면 [한국어 번역, 원문], 없으면 [메시지]. */

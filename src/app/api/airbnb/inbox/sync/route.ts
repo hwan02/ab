@@ -4,10 +4,13 @@
  * GET  /api/airbnb/inbox/sync   Vercel Cron 이 호출 (Authorization: Bearer $CRON_SECRET)
  * POST /api/airbnb/inbox/sync   수동 호출. 같은 헤더 필요. body { since?: ISO, limit?: number, dryRun?: boolean }
  *
- * 흐름: 카카오 IMAP → 파싱 → 숙소 매핑(에어비앤비 리스팅 제목, src/lib/airbnb/sync.ts) → airbnb_inbound_mails upsert(중복 무시)
+ * 흐름: 카카오 IMAP → 파싱 → 숙소 매핑(에어비앤비 리스팅 제목, 안 맞으면 같은 리스팅 번호로 붙은 메일의 숙소)
+ *       → airbnb_inbound_mails upsert(중복 무시)
  *       → 게스트 메시지면 그 숙소의 키워드 규칙과 매칭 → 답변 렌더링
  *       → 숙소의 auto_reply_mode 가 auto 이고 회신 주소가 있으면 카카오 SMTP 로 바로 발송, 아니면 '확인 후 발송' 상태로 둠
  *       → Slack 알림. 숙소를 정하지 못한 메일(제목 불일치·후보 동점)은 '숙소 미확정'으로 알린다.
+ * 공동 호스트로 초대받은 숙소는 다른 호스트가 게스트에게 보낸 메시지도 메일로 온다. 그런 메일은 답하지 않고,
+ * 같은 스레드의 그 전 게스트 메시지를 '답장 완료'로 바꾼다.
  *
  * 매 실행 시 최근 7일 안에 숙소가 안 붙은 행(property_id null)을 다시 매핑해 본다.
  * 호스트가 숙소의 리스팅 제목을 나중에 고쳐도 지난 메일이 붙고, 붙으면 규칙도 적용된다.
@@ -15,11 +18,11 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { fetchAirbnbMails } from "@/lib/airbnb/mail/imap";
-import { parseAirbnbMail, type ParsedAirbnbMail } from "@/lib/airbnb/mail/parse";
+import { extractListingId, parseAirbnbMail, type ParsedAirbnbMail } from "@/lib/airbnb/mail/parse";
 import { isAirbnbReplyAddress, sendAirbnbReply } from "@/lib/airbnb/mail/smtp";
 import { detectLanguage, pickAnswerForLang, renderAnswer, type AnswerLang, type ReplyRule, withPhotoLink } from "@/lib/airbnb/rules";
-import { guestMessages, planReply } from "@/lib/airbnb/plan";
-import { matchProperty, twinKey, type MatchReason, isInquiryThread } from "@/lib/airbnb/sync";
+import { guestMessages, lastSender, planReply } from "@/lib/airbnb/plan";
+import { matchProperty, twinKey, type MatchReason, type PropertyMatch, isInquiryThread } from "@/lib/airbnb/sync";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fillFoodVariables, hasFoodVariable, type FoodPlace } from "@/lib/food/places";
 import { fillGroupVariables, groupTextsToTranslate, hasGroupVariable, type FoodGroup, type FoodGroupItem } from "@/lib/food/groups";
@@ -177,8 +180,18 @@ async function run(opts: RunOptions) {
   // 오래된 것부터 처리해야 "먼저 온 쪽이 남고 나중 쪽이 보강"하는 순서가 된다.
   parsedRows.sort((a, b) => (a.mail.date?.getTime() ?? 0) - (b.mail.date?.getTime() ?? 0));
 
+  // 이번에 받은 메일 중 다른 호스트가 보낸 메시지의 시각(스레드별). 같은 배치에 먼저 온 게스트 메시지에
+  // 자동 발송하지 않도록 applyRules 에 넘긴다.
+  const hostRepliedAt = new Map<string, number>();
   for (const { mail, parsed } of parsedRows) {
-    const match = matchProperty(parsed.listingName, propertyList);
+    if (parsed.kind !== "message" || !parsed.threadId || !parsed.messageText || lastSender(parsed.messageText) !== "host") continue;
+    const t = mail.date?.getTime() ?? 0;
+    hostRepliedAt.set(parsed.threadId, Math.max(t, hostRepliedAt.get(parsed.threadId) ?? 0));
+  }
+
+  const listingCache = new Map<string, string | null>();
+  for (const { mail, parsed } of parsedRows) {
+    const match = await resolveProperty(supabase, parsed.listingName, parsed.listingId, propertyList, listingCache);
     const property = match.property;
     const mapping = property ? undefined : { reason: match.reason, candidates: match.candidates.map((c) => c.name) };
 
@@ -191,7 +204,7 @@ async function run(opts: RunOptions) {
           twin.reply_to = mail.replyTo;
           merged += 1;
           // 회신 주소가 생겼으니 '자동 발송' 모드면 이제 보낼 수 있다
-          const outcome = await applyRules(supabase, twin.id, propertyList);
+          const outcome = await applyRules(supabase, twin.id, propertyList, hostRepliedAt);
           if (outcome.kind === "auto_sent") {
             outcomes.push({ mail: summarize(parsed), propertyId: property?.id ?? null, propertyName: property?.name ?? null, outcome });
           }
@@ -234,7 +247,7 @@ async function run(opts: RunOptions) {
       inserted += 1;
       const id = data[0].id as string;
       if (key) seen.set(key, { id, reply_to: mail.replyTo });
-      const outcome = await applyRules(supabase, id, propertyList);
+      const outcome = await applyRules(supabase, id, propertyList, hostRepliedAt);
       outcomes.push({ mail: summarize(parsed), propertyId: property?.id ?? null, propertyName: property?.name ?? null, outcome, mapping });
     }
   }
@@ -261,8 +274,34 @@ async function run(opts: RunOptions) {
 }
 
 // ---------------------------------------------------------------------------
-// 미매핑 행 재매핑
+// 숙소 찾기 / 미매핑 행 재매핑
 // ---------------------------------------------------------------------------
+
+/**
+ * 리스팅 제목으로 숙소를 찾고, 못 찾으면 같은 리스팅 번호(rooms/{id})로 이미 숙소가 붙은 메일의 숙소를 쓴다.
+ * 소유자가 리스팅 제목을 자주 바꿔도("[NEW]…" → "[신규할인]…") 한 번 붙은 숙소에 계속 붙는다.
+ */
+async function resolveProperty<T extends PropertyRow>(
+  supabase: Admin,
+  listingName: string | null,
+  listingId: string | null,
+  properties: T[],
+  cache: Map<string, string | null>
+): Promise<PropertyMatch<T>> {
+  const match = matchProperty(listingName, properties);
+  if (match.property || !listingId) return match;
+  if (!cache.has(listingId)) {
+    const { data } = await supabase
+      .from("airbnb_inbound_mails")
+      .select("property_id")
+      .not("property_id", "is", null)
+      .ilike("raw_text", `%/rooms/${listingId}%`)
+      .limit(1);
+    cache.set(listingId, (data?.[0]?.property_id as string | undefined) ?? null);
+  }
+  const property = properties.find((p) => p.id === cache.get(listingId)) ?? null;
+  return property ? { property, reason: "listing_id", candidates: [] } : match;
+}
 
 interface UnmappedRow {
   id: string;
@@ -272,10 +311,11 @@ interface UnmappedRow {
   message_text: string | null;
   snippet: string | null;
   thread_url: string | null;
+  raw_text: string | null;
 }
 
 /**
- * 최근 7일 안에 들어왔지만 숙소가 안 붙은 행을 listing_name 으로 다시 매핑한다.
+ * 최근 7일 안에 들어왔지만 숙소가 안 붙은 행을 listing_name(안 맞으면 리스팅 번호)으로 다시 매핑한다.
  * 붙으면 규칙을 적용하고, 결과가 있으면(발송·답변 준비·답변 필요) Slack 알림 목록에 넣는다.
  * 여전히 애매하거나 안 맞는 행은 조용히 둔다 — 매 실행마다 같은 알림을 반복하지 않는다.
  * 돌아오는 값은 새로 붙은 행 수.
@@ -285,9 +325,8 @@ async function remapUnmapped(supabase: Admin, properties: PropertyRow[], outcome
   const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
   const { data, error } = await supabase
     .from("airbnb_inbound_mails")
-    .select("id, kind, guest_name, listing_name, message_text, snippet, thread_url")
+    .select("id, kind, guest_name, listing_name, message_text, snippet, thread_url, raw_text")
     .is("property_id", null)
-    .not("listing_name", "is", null)
     .gte("created_at", since)
     .limit(200);
   if (error) {
@@ -296,8 +335,9 @@ async function remapUnmapped(supabase: Admin, properties: PropertyRow[], outcome
   }
 
   let count = 0;
+  const listingCache = new Map<string, string | null>();
   for (const row of (data ?? []) as UnmappedRow[]) {
-    const match = matchProperty(row.listing_name, properties);
+    const match = await resolveProperty(supabase, row.listing_name, extractListingId(row.raw_text ?? ""), properties, listingCache);
     if (!match.property) continue;
     const { error: updateError } = await supabase
       .from("airbnb_inbound_mails")
@@ -336,6 +376,7 @@ interface MailRow {
   id: string;
   kind: string;
   status: string;
+  received_at: string | null;
   message_text: string | null;
   guest_name: string | null;
   thread_id: string | null;
@@ -356,10 +397,10 @@ interface MailRow {
  * 규칙이 없는 질문이 섞여 있으면 답을 채워 두기만 하고 보내지 않는다.
  * 이미 매칭된 행(회신 주소가 나중에 보강된 경우)은 발송 단계만 다시 본다.
  */
-async function applyRules(supabase: Admin, mailId: string, properties: PropertyRow[]): Promise<Outcome> {
+async function applyRules(supabase: Admin, mailId: string, properties: PropertyRow[], hostRepliedAt?: Map<string, number>): Promise<Outcome> {
   const { data } = await supabase
     .from("airbnb_inbound_mails")
-    .select("id, kind, status, message_text, guest_name, thread_id, reply_to, subject, message_id, property_id, check_in, check_out, matched_rule_id, auto_sent, draft_reply")
+    .select("id, kind, status, received_at, message_text, guest_name, thread_id, reply_to, subject, message_id, property_id, check_in, check_out, matched_rule_id, auto_sent, draft_reply")
     .eq("id", mailId)
     .maybeSingle();
   const mail = data as MailRow | null;
@@ -370,6 +411,13 @@ async function applyRules(supabase: Admin, mailId: string, properties: PropertyR
   if (!property) return { kind: "needs_reply", note: "숙소를 찾지 못함 (에어비앤비 리스팅 제목 확인)" };
   if (property.auto_reply_mode === "off") return { kind: "skipped" };
   if (!mail.message_text) return { kind: "needs_reply", note: "메시지 본문 없음" };
+
+  // 다른 호스트가 앱에서 이미 답한 대화(이 메일의 마지막 메시지가 호스트, 또는 같은 배치에 더 나중의 호스트 메시지)
+  const repliedLater = !!mail.thread_id && (hostRepliedAt?.get(mail.thread_id) ?? 0) > Date.parse(mail.received_at ?? "");
+  if (repliedLater || lastSender(mail.message_text) === "host") {
+    await markAnsweredByHost(supabase, mail);
+    return { kind: "skipped" };
+  }
 
   // 게스트가 이모지 반응만 한 경우("'…'에 반응(❤️)했습니다"): 답장할 내용이 없으니 무시 처리
   if (guestMessages(mail.message_text).length === 0) {
@@ -452,6 +500,23 @@ async function applyRules(supabase: Admin, mailId: string, properties: PropertyR
   }
 
   return { kind: "auto_sent", ruleName, text };
+}
+
+/**
+ * 다른 호스트(숙소 소유자·공동 호스트)가 앱에서 답한 대화: 이 메일과, 같은 스레드에서 이 메일까지 온
+ * 게스트 메시지 중 아직 답하지 않은 것을 '답장 완료'로 바꾼다. 수신함에 남지 않고 자동 발송도 되지 않는다.
+ */
+async function markAnsweredByHost(supabase: Admin, mail: MailRow): Promise<void> {
+  const at = mail.received_at ?? new Date().toISOString();
+  await supabase.from("airbnb_inbound_mails").update({ status: "replied", replied_at: at }).eq("id", mail.id);
+  if (!mail.thread_id) return;
+  await supabase
+    .from("airbnb_inbound_mails")
+    .update({ status: "replied", replied_at: at })
+    .eq("thread_id", mail.thread_id)
+    .eq("kind", "message")
+    .in("status", ["new", "drafted"])
+    .lte("received_at", at);
 }
 
 /** 규칙 하나의 답: 게스트 언어 답변 → 변수 채우기 → 장소 목록 → 사진 링크. */

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { guestMessages, isCourtesy, isQuestion, planReply, sentences } from "./plan.ts";
+import { guestMessages, isCourtesy, isQuestion, lastSender, planReply, sentences } from "./plan.ts";
 import type { ReplyRule } from "./rules.ts";
 
 const rule = (id: string, keywords: string[], priority = 0): ReplyRule => ({
@@ -123,4 +123,19 @@ test("묶음 메일: 중간 맞장구나 '네, …'로 시작하는 메시지 �
   assert.deepEqual(ids(BATCH("와이파이 비번 뭐예요?", "주소도 알려주세요")), ["wifi", "address"]);
   // 반응 메시지는 빼고 본다
   assert.deepEqual(ids(BATCH("감사해요 숙소가 넘 예뻐요", "'예약 감사합니다'에 반응(❤️)했습니다.")), ["thanks"]);
+});
+
+test("공동 호스트 메일: 다른 호스트가 보낸 메시지 뒤의 게스트 메시지만 답한다", () => {
+  const HOST = (text: string) => `YEON\n\n호스트\n\n${text}`;
+  // 호스트 메시지만 온 메일: 답할 것 없음
+  assert.deepEqual(guestMessages(HOST("3층에 있습니다.")), []);
+  assert.equal(lastSender(HOST("3층에 있습니다.")), "host");
+  assert.deepEqual(planReply(HOST("주소는 능동로7길입니다. 와이파이는 체크인 전에 보내드려요"), RULES).matches, []);
+  // 게스트 질문 → 호스트 답 → 게스트 질문: 마지막 질문만
+  const mixed = `와이파이 비번 뭐예요?\n\nYEON\n\n호스트\n\n체크인 전에 보내드려요\n\nKATE\n\n예약자\n\n주소도 알려주세요`;
+  assert.deepEqual(guestMessages(mixed), ["주소도 알려주세요"]);
+  assert.deepEqual(ids(mixed), ["address"]);
+  assert.equal(lastSender(mixed), "guest");
+  // 게스트 질문 뒤에 호스트가 답한 메일: 답할 것 없음
+  assert.deepEqual(ids(`와이파이 비번 뭐예요?\n\nYEON\n\n호스트\n\n체크인 전에 보내드려요`), []);
 });

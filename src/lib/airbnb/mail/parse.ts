@@ -260,7 +260,16 @@ function extractListingName(lines: string[]): string | null {
   const tagLine = lines.find((l) => /^#\S/.test(l) && (l.match(/#/g) ?? []).length >= 2);
   if (tagLine) return tagLine.trim();
 
-  // 2) 명시 라벨
+  // 2) 숙소 카드: 제목 줄 바로 아래에 "Yeon 님이 호스팅하는 집 - 집 전체". 제목이 "[신규할인]#성수…" 나
+  //    "[NEW]성수|건대역 7분|…" 처럼 #로 시작하지 않아도 잡힌다.
+  const hostedIdx = lines.findIndex((l) => /님이 호스팅하는|^hosted by\b/i.test(l));
+  for (let i = hostedIdx - 1; hostedIdx > 0 && i >= 0; i--) {
+    if (!lines[i]) continue;
+    if (lines[i].length <= 120) return lines[i].trim();
+    break;
+  }
+
+  // 3) 명시 라벨
   const patterns = [/^숙소(?: 이름)?[:：]\s*(.+)/, /^(?:Listing|Property)[:：]\s*(.+)/i];
   for (const line of lines) {
     for (const re of patterns) {
@@ -274,7 +283,8 @@ function extractListingName(lines: string[]): string | null {
   return null;
 }
 
-function extractListingId(text: string): string | null {
+/** 메일 원문에서 에어비앤비 리스팅 번호. 제목이 바뀌어도 같은 숙소를 찾는 데 쓴다. */
+export function extractListingId(text: string): string | null {
   const m = LISTING_ID_RE.exec(text);
   return m ? (m[1] ?? m[2] ?? m[3] ?? null) : null;
 }
@@ -427,6 +437,13 @@ const STRUCTURE_MARKERS: RegExp[] = [SECTION_TITLE_RE, SECTION_LABEL_DATE_RE, DA
  */
 const ROLE_LINE_RE = /^(?:예약자|Booker|Guest)$/i;
 
+/**
+ * 호스트 쪽 메시지의 역할 줄. 공동 호스트로 초대받은 계정에는 숙소 소유자·다른 공동 호스트가 게스트에게 보낸
+ * 메시지도 알림 메일로 온다("YEON / 호스트 / 본문"). 본문에 "이름 / 호스트" 머리를 남겨 두어
+ * 답할 메시지를 고를 때(src/lib/airbnb/plan.ts) 호스트가 이미 답했는지 알 수 있게 한다.
+ */
+const HOST_ROLE_LINE_RE = /^(?:호스트|공동 호스트|공동호스트|Host|Co-host|Cohost)$/i;
+
 /** 본문의 시작 직전 줄. 우선순위 순. */
 const START_MARKERS: RegExp[] = [
   ROLE_LINE_RE, // 게스트 메시지: "예나 / 예약자 / (본문) / 답장 보내기"
@@ -472,6 +489,16 @@ function extractMessageBody(lines: string[], guestName: string | null, listingNa
       let j = start + 1;
       while (j < lines.length && lines[j] === "") j++;
       if (j < lines.length && !isEnd(lines[j])) start = j;
+    }
+  }
+
+  // 게스트 말 없이 호스트 메시지만 온 메일: "이름 / 호스트" 머리부터 남긴다
+  if (start === -1) {
+    const hostIdx = lines.findIndex((l) => HOST_ROLE_LINE_RE.test(l));
+    if (hostIdx > 0) {
+      let nameIdx = hostIdx - 1;
+      while (nameIdx > 0 && lines[nameIdx] === "") nameIdx--;
+      start = nameIdx;
     }
   }
 

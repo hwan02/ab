@@ -361,3 +361,26 @@ test("리뷰 재현(인라인): 라벨+날짜로 시작하는 첫 줄이 본문�
   });
   assert.equal(labelOnly.messageText, "질문 있어요");
 });
+
+test("공동 호스트 계정: 다른 호스트 메시지는 '이름 / 호스트' 머리를 남기고, 숙소 제목은 '님이 호스팅하는' 바로 위 줄", () => {
+  const card = ["https://www.airbnb.co.kr/rooms/1829373804754684657?c=x", "", "[신규할인]#성수#건대역7분#3룸8인 #무료짐보관   ", "", "Yeon 님이 호스팅하는 집 - 집 전체"];
+  const head = ["[신규할인]#성수#건대역7분#3룸8인 #무료짐보관 리스팅 예약(1월 29일 ~ 2월 2일) 관련 문의", "", "개인 보호와 안전을 위해 항상 에어비앤비를 통해 대화를 나누세요", "[https://www.airbnb.co.kr/help/article/209].", ""];
+  const foot = ["", "문의 확인하기", "[https://www.airbnb.co.kr/hosting/thread/2757275086?thread_type=home_booking]", "", "답장 보내기", "[https://www.airbnb.co.kr/hosting/thread/2757275086]", ""];
+  const subject = "RE: [신규할인]#성수#건대역7분#3룸8인 #무료짐보관 리스팅 예약(1월 29일 ~ 2월 2일) 관련 문의";
+  const from = '"에어비앤비" <express@airbnb.com>';
+
+  const hostOnly = parseAirbnbMail({ subject, from, text: [...head, "   YEON", "   ", "   호스트", "   ", "   원래 7박 이상은 할인이 있습니다.", ...foot, ...card].join("\n") });
+  assert.equal(hostOnly.kind, "message");
+  assert.equal(hostOnly.listingName, "[신규할인]#성수#건대역7분#3룸8인 #무료짐보관");
+  assert.equal(hostOnly.listingId, "1829373804754684657");
+  assert.equal(hostOnly.messageText, "YEON\n\n호스트\n\n원래 7박 이상은 할인이 있습니다.");
+  assert.equal(hostOnly.guestName, null);
+
+  const mixed = parseAirbnbMail({
+    subject,
+    from,
+    text: [...head, "   KATE", "   ", "   예약자", "   ", "   할인 되나요?", "", "   YEON", "   ", "   호스트", "   ", "   네 해 드릴게요.", ...foot, ...card].join("\n"),
+  });
+  assert.equal(mixed.guestName, "KATE");
+  assert.equal(mixed.messageText, "할인 되나요?\n\nYEON\n\n호스트\n\n네 해 드릴게요.");
+});
