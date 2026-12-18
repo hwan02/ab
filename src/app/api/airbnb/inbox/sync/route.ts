@@ -10,7 +10,11 @@
  *       → 숙소의 auto_reply_mode 가 auto 이고 회신 주소가 있으면 카카오 SMTP 로 바로 발송, 아니면 '확인 후 발송' 상태로 둠
  *       → Slack 알림. 숙소를 정하지 못한 메일(제목 불일치·후보 동점)은 '숙소 미확정'으로 알린다.
  * 공동 호스트로 초대받은 숙소는 다른 호스트가 게스트에게 보낸 메시지도 메일로 온다. 그런 메일은 답하지 않고,
- * 같은 스레드의 그 전 게스트 메시지를 '답장 완료'로 바꾼다.
+ * 같은 스레드의 그 전 게스트 메시지를 처리됨으로 바꾼다.
+ *
+ * 호스트가 에어비앤비 앱에서 직접 답한 것은 메일로 오지 않아 알 수 없다. 그래서 수신함이 쌓이지 않게
+ *  - 같은 스레드에 새 게스트 메시지가 오면 그 전 것은 처리됨으로 본다(안 읽은 메시지는 새 메일에 다시 묶여 온다),
+ *  - 24시간이 지나도 답변 필요로 남은 메시지는 앱에서 처리한 것으로 보고 처리됨으로 옮긴다.
  *
  * 매 실행 시 최근 7일 안에 숙소가 안 붙은 행(property_id null)을 다시 매핑해 본다.
  * 호스트가 숙소의 리스팅 제목을 나중에 고쳐도 지난 메일이 붙고, 붙으면 규칙도 적용된다.
@@ -163,6 +167,7 @@ async function run(opts: RunOptions) {
 
   // 지난 실행에서 숙소를 못 찾은 행을 다시 매핑한다 (리스팅 제목이 그 사이 고쳐졌을 수 있다).
   const remapped = await remapUnmapped(supabase, propertyList, outcomes);
+  const stale = await closeStale(supabase);
 
   // 숙박 문의는 automated@(문의 알림)와 express@(스레드 메시지, Reply-To 있음) 두 통으로 온다.
   // 같은 스레드 + 같은 본문이면 한 건으로 합치고, 회신 주소만 보강한다.
@@ -265,6 +270,7 @@ async function run(opts: RunOptions) {
     inserted,
     merged,
     remapped,
+    stale,
     unmapped,
     autoSent,
     ready,
@@ -412,6 +418,9 @@ async function applyRules(supabase: Admin, mailId: string, properties: PropertyR
   if (property.auto_reply_mode === "off") return { kind: "skipped" };
   if (!mail.message_text) return { kind: "needs_reply", note: "메시지 본문 없음" };
 
+  // 같은 스레드의 그 전 메시지는 이 메일로 넘어간다(호스트가 앱에서 답했거나, 안 읽었으면 이 메일에 다시 묶여 왔다)
+  await closeEarlierInThread(supabase, mail);
+
   // 다른 호스트가 앱에서 이미 답한 대화(이 메일의 마지막 메시지가 호스트, 또는 같은 배치에 더 나중의 호스트 메시지)
   const repliedLater = !!mail.thread_id && (hostRepliedAt?.get(mail.thread_id) ?? 0) > Date.parse(mail.received_at ?? "");
   if (repliedLater || lastSender(mail.message_text) === "host") {
@@ -500,6 +509,36 @@ async function applyRules(supabase: Admin, mailId: string, properties: PropertyR
   }
 
   return { kind: "auto_sent", ruleName, text };
+}
+
+/** 수신함에서 이만큼 지나도록 답변 필요로 남은 게스트 메시지는 앱에서 처리한 것으로 본다. */
+const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
+
+/** 24시간 넘게 답변 필요(new/drafted)로 남은 게스트 메시지를 처리됨으로 옮긴다. 옮긴 수를 돌려준다. */
+async function closeStale(supabase: Admin): Promise<number> {
+  const { data, error } = await supabase
+    .from("airbnb_inbound_mails")
+    .update({ status: "replied" })
+    .eq("kind", "message")
+    .in("status", ["new", "drafted"])
+    .not("property_id", "is", null)
+    .lt("received_at", new Date(Date.now() - STALE_AFTER_MS).toISOString())
+    .select("id");
+  if (error) console.error("[airbnb sync] close stale failed", error.message);
+  return data?.length ?? 0;
+}
+
+/** 같은 스레드에서 이 메일보다 먼저 온, 아직 답변 필요인 게스트 메시지를 처리됨으로 옮긴다. */
+async function closeEarlierInThread(supabase: Admin, mail: MailRow): Promise<void> {
+  if (!mail.thread_id || !mail.received_at) return;
+  await supabase
+    .from("airbnb_inbound_mails")
+    .update({ status: "replied" })
+    .eq("thread_id", mail.thread_id)
+    .eq("kind", "message")
+    .in("status", ["new", "drafted"])
+    .lt("received_at", mail.received_at)
+    .neq("id", mail.id);
 }
 
 /**

@@ -29,9 +29,10 @@ const KIND_LABEL: Record<Exclude<AirbnbMailKind, "message">, string> = {
 
 function statusChip(mail: AirbnbInboundMail): { text: string; className: string } {
   if (mail.status === "replied") {
-    return mail.auto_sent
-      ? { text: "자동 발송됨", className: "bg-emerald-50 text-emerald-700" }
-      : { text: "답장 완료", className: "bg-emerald-50 text-emerald-700" };
+    if (mail.auto_sent) return { text: "자동 발송됨", className: "bg-emerald-50 text-emerald-700" };
+    // 수신함에서 보낸 답이 없으면 에어비앤비 앱에서 처리한 것(호스트가 앱에서 답함, 다음 메시지로 넘어감, 24시간 지남)
+    if (!mail.sent_reply) return { text: "앱에서 처리", className: "bg-gray-100 text-gray-600" };
+    return { text: "답장 완료", className: "bg-emerald-50 text-emerald-700" };
   }
   if (mail.status === "ignored") return { text: "무시", className: "bg-gray-100 text-gray-500" };
   if (mail.status === "drafted") return { text: "답변 준비됨", className: "bg-gray-100 text-gray-700" };
