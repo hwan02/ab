@@ -94,35 +94,35 @@ const fp = (over: Partial<FoodPlace>): FoodPlace => ({
 
 test("renderFoodList: 숨긴 곳 제외, 순서대로, 언어별, 링크 없음", () => {
   const list = [fp({ name: "B", name_en: "B-en", sort_order: 1 }), fp({ name: "A", sort_order: 0, note: "줄 김" }), fp({ name: "X", hidden: true })];
-  assert.equal(renderFoodList(list, "ko"), "1. A · 도보 5분 · ★4.4 · 새벽 2시까지 · 줄 김\n2. B · 도보 5분 · ★4.4 · 새벽 2시까지");
-  assert.equal(renderFoodList(list, "en"), "1. Pocha · 5 min walk · ★4.4 · Until 2am\n2. B-en · 5 min walk · ★4.4 · Until 2am");
+  assert.equal(renderFoodList(list, "ko"), "1. A\n   🚶 도보 5분 · ⭐ 4.4 · 🕒 새벽 2시까지\n   💬 줄 김\n\n2. B\n   🚶 도보 5분 · ⭐ 4.4 · 🕒 새벽 2시까지");
+  assert.equal(renderFoodList(list, "en"), "1. Pocha\n   🚶 5 min walk · ⭐ 4.4 · 🕒 Until 2am\n\n2. B-en\n   🚶 5 min walk · ⭐ 4.4 · 🕒 Until 2am");
   assert.doesNotMatch(renderFoodList(list, "ko"), /https?:/);
 });
 
 test("fillFoodVariables: {맛집:야식} 을 목록으로, 모르는 상황·빈 목록은 지운다", () => {
   const places = [fp({ name: "A" })];
-  assert.equal(fillFoodVariables("야식 추천드려요!\n{맛집:야식}", places, "ko"), "야식 추천드려요!\n1. A · 도보 5분 · ★4.4 · 새벽 2시까지");
+  assert.equal(fillFoodVariables("야식 추천드려요!\n{맛집:야식}", places, "ko"), "야식 추천드려요!\n1. A\n   🚶 도보 5분 · ⭐ 4.4 · 🕒 새벽 2시까지");
   assert.equal(fillFoodVariables("추천\n{맛집:카페}", places, "ko"), "추천");
   assert.equal(fillFoodVariables("추천 {맛집:없는상황}", places, "ko"), "추천");
 });
 
 test("renderFoodList/fillFoodVariables: links=true 면 지도 링크를 줄 아래에", () => {
   const list = [fp({ name: "A", maps_url: "https://maps.google.com/a" })];
-  assert.equal(renderFoodList(list, "ko", 5, true), "1. A · 도보 5분 · ★4.4 · 새벽 2시까지\n   https://maps.google.com/a");
+  assert.equal(renderFoodList(list, "ko", 5, true), "1. A\n   🚶 도보 5분 · ⭐ 4.4 · 🕒 새벽 2시까지\n   📍 https://maps.google.com/a");
   assert.match(fillFoodVariables("{맛집:야식}", list, "ko", true), /maps\.google\.com\/a/);
   assert.doesNotMatch(fillFoodVariables("{맛집:야식}", list, "ko"), /https?:/);
 });
 
 test("renderFoodList: links 가 사이트 주소면 짧은 지도 링크", () => {
   const list = [fp({ id: "11111111-2222-3333-4444-555555555555", name: "A" })];
-  assert.equal(renderFoodList(list, "ko", 5, "https://popotalk.vercel.app/"), "1. A · 도보 5분 · ★4.4 · 새벽 2시까지\n   https://popotalk.vercel.app/m/11111111-2222-3333-4444-555555555555");
+  assert.equal(renderFoodList(list, "ko", 5, "https://popotalk.vercel.app/"), "1. A\n   🚶 도보 5분 · ⭐ 4.4 · 🕒 새벽 2시까지\n   📍 https://popotalk.vercel.app/m/11111111-2222-3333-4444-555555555555");
 });
 
 test("cleanMapsUrl: cid 만 남겨 짧게", async () => {
   const { cleanMapsUrl } = await import("./places.ts");
   assert.equal(cleanMapsUrl("https://maps.google.com/?cid=11344157141254174701&g_mp=Cilnb29n"), "https://maps.google.com/?cid=11344157141254174701");
   assert.equal(cleanMapsUrl(null), null);
-  assert.equal(renderFoodList([fp({ name: "A", maps_url: "https://maps.google.com/?cid=1&g_mp=x" })], "ko", 5, true), "1. A · 도보 5분 · ★4.4 · 새벽 2시까지\n   https://maps.google.com/?cid=1");
+  assert.equal(renderFoodList([fp({ name: "A", maps_url: "https://maps.google.com/?cid=1&g_mp=x" })], "ko", 5, true), "1. A\n   🚶 도보 5분 · ⭐ 4.4 · 🕒 새벽 2시까지\n   📍 https://maps.google.com/?cid=1");
 });
 
 test("다국어 목록: 중국어·일본어 라벨, 영어+한글 이름, 익일·24시간 표기", async () => {
@@ -134,9 +134,9 @@ test("다국어 목록: 중국어·일본어 라벨, 영어+한글 이름, 익�
   assert.equal(localizeHours("24시간", "zh"), "24小时");
   assert.equal(localizeHours("12:00-24:00", "zh"), "12:00-24:00");
   const list = [fp({ name: "새마을식당", name_en: "Saemaul", hours_note: "11:00-익일 10:00", hours_note_en: "11:00-익일 10:00", note: "줄 김" })];
-  assert.equal(renderFoodList(list, "zh"), "1. Saemaul (새마을식당) · 步行5分钟 · ★4.4 · 11:00-次日10:00");
-  assert.equal(renderFoodList(list, "ja", 5, false, new Map([["줄 김", "行列あり"]])), "1. Saemaul (새마을식당) · 徒歩5分 · ★4.4 · 11:00-翌10:00 · 行列あり");
-  assert.equal(renderFoodList(list, "en"), "1. Saemaul · 5 min walk · ★4.4 · 11:00-10:00 (next day)");
+  assert.equal(renderFoodList(list, "zh"), "1. Saemaul (새마을식당)\n   🚶 步行5分钟 · ⭐ 4.4 · 🕒 11:00-次日10:00");
+  assert.equal(renderFoodList(list, "ja", 5, false, new Map([["줄 김", "行列あり"]])), "1. Saemaul (새마을식당)\n   🚶 徒歩5分 · ⭐ 4.4 · 🕒 11:00-翌10:00\n   💬 行列あり");
+  assert.equal(renderFoodList(list, "en"), "1. Saemaul\n   🚶 5 min walk · ⭐ 4.4 · 🕒 11:00-10:00 (next day)");
 });
 
 test("hoursNote: 영어 칸에는 익일 대신 (next day)", () => {

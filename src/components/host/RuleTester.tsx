@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/Input";
 import { cn } from "@/lib/utils";
 import { ANSWER_LANG_LABELS, detectLanguage, pickAnswerForLang, renderAnswer, withPhotoLink, type ReplyRule } from "@/lib/airbnb/rules";
 import { planReply } from "@/lib/airbnb/plan";
+import { composeReply } from "@/lib/airbnb/compose";
 import type { AirbnbReplyRule, Property } from "@/types/database";
 import { fillFoodVariables, type FoodPlace } from "@/lib/food/places";
 import { fillGroupVariables, groupTextsToTranslate, type FoodGroup, type FoodGroupItem } from "@/lib/food/groups";
@@ -102,7 +103,9 @@ export default function RuleTester({ propertyId, refreshKey = 0 }: { propertyId:
       return booked && typeof window !== "undefined" ? withPhotoLink(withFood, rule, window.location.origin, answerLang) : withFood;
     });
     const answerLang = plan.picked[0]?.answerLang ?? plan.detected;
-    return { rules: plan.picked.map((p) => p.rule), unanswered: plan.unanswered, text: texts.join("\n\n"), detected: plan.detected, answerLang };
+    // 실제 발송과 같게 인사·번호·맺음말을 붙인다
+    const text = composeReply(texts, answerLang, guestName.trim() || null);
+    return { rules: plan.picked.map((p) => p.rule), unanswered: plan.unanswered, text, detected: plan.detected, answerLang };
   }, [plan, property, guestName, food, groups, groupItems, booked, translated]);
 
   if (loading) return <div className="p-8 text-sm text-gray-500">불러오는 중...</div>;

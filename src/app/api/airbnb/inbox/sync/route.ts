@@ -26,6 +26,7 @@ import { extractListingId, parseAirbnbMail, type ParsedAirbnbMail } from "@/lib/
 import { isAirbnbReplyAddress, sendAirbnbReply } from "@/lib/airbnb/mail/smtp";
 import { detectLanguage, pickAnswerForLang, renderAnswer, type AnswerLang, type ReplyRule, withPhotoLink } from "@/lib/airbnb/rules";
 import { guestMessages, lastSender, planReply } from "@/lib/airbnb/plan";
+import { composeReply } from "@/lib/airbnb/compose";
 import { matchProperty, twinKey, type MatchReason, type PropertyMatch, isInquiryThread } from "@/lib/airbnb/sync";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fillFoodVariables, hasFoodVariable, type FoodPlace } from "@/lib/food/places";
@@ -456,7 +457,8 @@ async function applyRules(supabase: Admin, mailId: string, properties: PropertyR
     const booked = !(await inquiryThread(supabase, mail));
     const lang = detectLanguage(plan.focus);
     const answers = await Promise.all(used.map((rule) => composeAnswer(supabase, rule, lang, mail, property, booked)));
-    text = answers.join("\n\n");
+    // 인사·번호·맺음말을 붙여 한 통으로 (src/lib/airbnb/compose.ts)
+    text = composeReply(answers.map((a) => a.text), answers[0].lang, mail.guest_name);
     await supabase.from("airbnb_inbound_mails").update({ matched_rule_id: used[0].id, draft_reply: text, status: "drafted" }).eq("id", mail.id);
   }
   if (used.length === 0) return { kind: "needs_reply", note: pending };
@@ -562,7 +564,7 @@ async function markAnsweredByHost(supabase: Admin, mail: MailRow): Promise<void>
 }
 
 /** 규칙 하나의 답: 게스트 언어 답변 → 변수 채우기 → 장소 목록 → 사진 링크. */
-async function composeAnswer(supabase: Admin, rule: ReplyRule, lang: AnswerLang, mail: MailRow, property: PropertyRow, booked: boolean): Promise<string> {
+async function composeAnswer(supabase: Admin, rule: ReplyRule, lang: AnswerLang, mail: MailRow, property: PropertyRow, booked: boolean): Promise<{ text: string; lang: AnswerLang }> {
   const picked = pickAnswerForLang(rule, lang);
   let text = renderAnswer(picked.text, {
     guestName: mail.guest_name,
@@ -596,7 +598,7 @@ async function composeAnswer(supabase: Admin, rule: ReplyRule, lang: AnswerLang,
   if (rule.photo_url && booked) {
     text = withPhotoLink(text, rule, appBaseUrl(), picked.answerLang);
   }
-  return text;
+  return { text, lang: picked.answerLang };
 }
 
 // ---------------------------------------------------------------------------

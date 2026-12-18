@@ -30,11 +30,11 @@ const items: FoodGroupItem[] = [
 const places = [place("a", "A카페"), place("b", "B서점")];
 
 test("renderGroup: 문구 + 순서대로, 항목 메모 우선", () => {
-  assert.equal(renderGroup(group, items, places, "ko"), "비 오는 날엔 실내가 좋아요!\n1. A카페 · 도보 5분 · ★4.5 · 고양이 카페\n2. B서점 · 도보 5분 · ★4.5");
+  assert.equal(renderGroup(group, items, places, "ko"), "비 오는 날엔 실내가 좋아요!\n\n1. A카페\n   🚶 도보 5분 · ⭐ 4.5\n   💬 고양이 카페\n\n2. B서점\n   🚶 도보 5분 · ⭐ 4.5");
 });
 
 test("renderGroup: 영어는 영어 이름, 문구는 한국어일 때만", () => {
-  assert.equal(renderGroup(group, items, places, "en"), "1. A카페-en · 5 min walk · ★4.5\n2. B서점-en · 5 min walk · ★4.5");
+  assert.equal(renderGroup(group, items, places, "en"), "1. A카페-en\n   🚶 5 min walk · ⭐ 4.5\n\n2. B서점-en\n   🚶 5 min walk · ⭐ 4.5");
 });
 
 test("fillGroupVariables: {장소:그룹} 치환, 없는 그룹은 지움, links 는 지도 링크", () => {
@@ -62,7 +62,7 @@ test("renderGroup: 다른 언어는 번역된 문구·메모를 쓰고, 번역�
   const places = [{ id: "f", situation: "best", google_place_id: null, name: "포차", name_en: "Pocha", category: null, walk_minutes: 5, rating: 4.4, rating_count: 1, hours_note: null, hours_note_en: null, maps_url: null, note: null, sort_order: 0, hidden: false }] as never;
   assert.deepEqual(groupTextsToTranslate("{장소:맛집}", [g], items, places), ["근처 맛집이에요!", "줄 김"]);
   const zh = new Map([["근처 맛집이에요!", "附近的美食！"], ["줄 김", "排队长"]]);
-  assert.equal(rg(g, items, places, "zh", false, zh), "附近的美食！\n1. Pocha (포차) · 步行5分钟 · ★4.4 · 排队长");
-  assert.equal(rg(g, items, places, "zh"), "1. Pocha (포차) · 步行5分钟 · ★4.4");
-  assert.equal(rg(g, items, places, "ko"), "근처 맛집이에요!\n1. 포차 · 도보 5분 · ★4.4 · 줄 김");
+  assert.equal(rg(g, items, places, "zh", false, zh), "附近的美食！\n\n1. Pocha (포차)\n   🚶 步行5分钟 · ⭐ 4.4\n   💬 排队长");
+  assert.equal(rg(g, items, places, "zh"), "1. Pocha (포차)\n   🚶 步行5分钟 · ⭐ 4.4");
+  assert.equal(rg(g, items, places, "ko"), "근처 맛집이에요!\n\n1. 포차\n   🚶 도보 5분 · ⭐ 4.4\n   💬 줄 김");
 });

@@ -255,20 +255,23 @@ export function renderFoodList(
   const visible = places.filter((p) => !p.hidden).sort((a, b) => a.sort_order - b.sort_order).slice(0, size);
   if (visible.length === 0) return "";
   const ko = lang === "ko";
+  // 휴대폰 채팅에서 읽기 쉽게 가게마다 줄을 나눈다: 이름 / 🚶 도보 · ⭐ 별점 · 🕒 영업시간 / 💬 메모 / 📍 지도
   return visible
     .map((p, i) => {
-      const parts = [placeName(p, lang)];
-      if (p.walk_minutes) parts.push(WALK[lang](p.walk_minutes));
-      if (p.rating) parts.push(`★${Number(p.rating).toFixed(1)}`);
+      const facts: string[] = [];
+      if (p.walk_minutes) facts.push(`🚶 ${WALK[lang](p.walk_minutes)}`);
+      if (p.rating) facts.push(`⭐ ${Number(p.rating).toFixed(1)}`);
       const hours = localizeHours(lang === "en" ? p.hours_note_en ?? p.hours_note : p.hours_note, lang);
-      if (hours) parts.push(hours);
+      if (hours) facts.push(`🕒 ${hours}`);
       const note = p.note?.trim() ? (ko ? p.note.trim() : translated?.get(p.note.trim())) : null;
-      if (note) parts.push(note);
-      const line = `${i + 1}. ${parts.join(" · ")}`;
       const link = typeof links === "string" && links && p.id ? `${links.replace(/\/$/, "")}/m/${p.id}` : links === true ? cleanMapsUrl(p.maps_url) : null;
-      return link ? `${line}\n   ${link}` : line;
+      const lines = [`${i + 1}. ${placeName(p, lang)}`];
+      if (facts.length) lines.push(`   ${facts.join(" · ")}`);
+      if (note) lines.push(`   💬 ${note}`);
+      if (link) lines.push(`   📍 ${link}`);
+      return lines.join("\n");
     })
-    .join("\n");
+    .join("\n\n");
 }
 
 const WALK: Record<Lang, (m: number) => string> = {

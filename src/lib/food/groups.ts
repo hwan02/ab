@@ -58,7 +58,7 @@ export function renderGroup(
   if (!body) return "";
   const ko = group.intro?.trim();
   const intro = ko ? (lang === "ko" ? ko : translated?.get(ko)) : null;
-  return intro ? `${intro}\n${body}` : body;
+  return intro ? `${intro}\n\n${body}` : body;
 }
 
 /** 답변의 {장소:그룹} 을 다른 언어로 채울 때 번역이 필요한 한국어 문구·메모. */
