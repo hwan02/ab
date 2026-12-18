@@ -75,8 +75,10 @@ export default function HostDashboardContent({
             <Link
               key={property.id}
               href={`/host/property/${property.id}/inbox`}
+              className="block h-full"
             >
-              <Card className="overflow-hidden p-0 transition-all hover:shadow-md">
+              {/* 이름·주소 길이와 상관없이 카드 크기를 같게: 이름은 두 줄 자리, 주소는 한 줄 */}
+              <Card className="flex h-full flex-col overflow-hidden p-0 transition-all hover:shadow-md">
                 <div className="relative aspect-[4/3] w-full bg-gray-100">
                   {(pendingCounts[property.id] ?? 0) > 0 && (
                     <span className="absolute left-3 top-3 z-10 rounded-full bg-rose-500 px-2.5 py-1 text-xs font-semibold text-white shadow-sm">
@@ -98,11 +100,11 @@ export default function HostDashboardContent({
                   )}
                 </div>
                 <div className="p-4">
-                  <h3 className="text-lg font-semibold text-gray-900">
+                  <h3 className="line-clamp-2 min-h-[3.5rem] text-lg font-semibold text-gray-900" title={property.name}>
                     {property.name}
                   </h3>
                   {property.address && (
-                    <p className="mt-1 text-sm text-gray-500">
+                    <p className="mt-1 truncate text-sm text-gray-500">
                       {property.address}
                     </p>
                   )}
