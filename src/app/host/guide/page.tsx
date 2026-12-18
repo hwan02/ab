@@ -31,8 +31,16 @@ export default async function HostGuidePage() {
           <ol className="mt-3 space-y-2 text-[15px] text-gray-700">
             <Flow n="1">게스트가 에어비앤비로 메시지를 보내요.</Flow>
             <Flow n="2">{PRODUCT_NAME}이 메시지를 읽고, 호스트님이 미리 적어 둔 답 중에서 맞는 걸 골라 답장을 만들어 둬요.</Flow>
-            <Flow n="3">호스트님은 확인하고 [답장 보내기]만 누르면 돼요. 외국 게스트에겐 그 나라 말로 나가요.</Flow>
+            <Flow n="3">보내는 방법은 두 가지 중에 골라요. 외국 게스트에겐 그 나라 말로 나가요.</Flow>
           </ol>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            <Way icon="👆" name="직접 누르기" href="#s6">
+              만들어 둔 답장을 보고 <b>[답장 보내기]</b>만 누르면 나가요. 고쳐서 보내도 돼요.
+            </Way>
+            <Way icon="⚡" name="자동으로 보내기" href="#s7">
+              누르지 않아도 {PRODUCT_NAME}이 바로 보내요. 메시지가 오고 보통 5분 안에 나가요.
+            </Way>
+          </div>
         </section>
 
         <section className="mt-4 rounded-2xl border border-gray-200 bg-white p-5">
@@ -43,7 +51,7 @@ export default async function HostGuidePage() {
             <Check href="#s3">자주 받는 질문 5개쯤 규칙으로 만들기</Check>
             <Check href="#s4">미리보기로 답이 잘 나오는지 확인하기</Check>
             <Check href="#s5">근처 맛집 추천 목록 만들기</Check>
-            <Check href="#s7">며칠은 ‘확인 후 발송’으로 두고 지켜보기</Check>
+            <Check href="#s7">며칠은 직접 눌러 보내 보고, 괜찮으면 자동 발송 켜기</Check>
           </ul>
         </section>
 
@@ -342,7 +350,11 @@ export default async function HostGuidePage() {
 
           <Step id="s6" n={6} title="수신함에서 답장 보내기">
             <p>
-              숙소 메뉴의 <b>[수신함]</b>을 눌러요.
+              숙소 메뉴의 <b>[수신함]</b>을 눌러요. ‘확인 후 발송’일 때는 여기서 답장을 보내요.{" "}
+              <a href="#s7" className="underline">
+                자동 발송
+              </a>
+              을 켜 두면 맞는 답은 알아서 나가고, 여기엔 직접 봐야 할 메시지만 남아요.
             </p>
             <Shot
               src="/guide/08-inbox.webp"
@@ -392,18 +404,49 @@ export default async function HostGuidePage() {
                 </>,
               ]}
             />
+            <p>
+              자동 발송을 켜 두면 <b>자동 발송됨</b>(초록색)도 보여요. {PRODUCT_NAME}이 알아서 보낸 답장이에요. 눌러 보면 무엇을 보냈는지 볼 수 있어요.
+            </p>
             <Tip>[답장 보내기]가 회색이면 에어비앤비가 아직 답장 주소를 보내지 않은 거예요. [에어비앤비에서 열기]를 눌러 앱에서 답해 주세요.</Tip>
           </Step>
 
-          <Step id="s7" n={7} title="보내는 방식 고르기">
-            <p>자동응답 화면 맨 위에서 골라요.</p>
+          <Step id="s7" n={7} title="보내는 방식 고르기 (직접 / 자동)">
+            <p>
+              자동응답 화면 맨 위 <b>보내는 방식</b>에서 골라요(
+              <a href="#s3" className="underline">
+                3단계
+              </a>{" "}
+              사진의 ①). 언제든 바꿀 수 있어요.
+            </p>
             <ul className="space-y-2">
-              <Mode name="확인 후 발송 (추천)">답장을 만들어 두기만 해요. 호스트님이 [답장 보내기]를 눌러야 나가요.</Mode>
-              <Mode name="자동 발송">맞는 규칙이 있으면 바로 보내요. 규칙이 없는 질문이 섞여 있으면 보내지 않고 호스트님을 기다려요.</Mode>
+              <Mode name="👆 확인 후 발송 — 직접 누르기 (처음엔 이걸로)">
+                <Steps
+                  items={[
+                    <>게스트 메시지가 오면 {PRODUCT_NAME}이 답장을 만들어 수신함에 ‘답변 준비됨’으로 올려 둬요.</>,
+                    <>
+                      호스트님이 읽어 보고 <b>[답장 보내기]</b>를 누르면 나가요. 고쳐서 보내도 돼요.
+                    </>,
+                  ]}
+                />
+                <p className="mt-2 text-gray-500">이럴 때 좋아요: 처음 쓸 때, 보내기 전에 한 번 보고 싶을 때, 다른 공동 호스트도 같이 답하는 숙소일 때.</p>
+              </Mode>
+              <Mode name="⚡ 자동 발송 — 알아서 보내기">
+                <Steps
+                  items={[
+                    <>맞는 규칙이 있으면 누르지 않아도 바로 보내요. 메시지가 오고 보통 5분 안에 나가요. 밤에도요.</>,
+                    <>
+                      규칙이 없는 질문이 하나라도 섞여 있으면 보내지 않아요. 아는 부분까지만 답장을 만들어 ‘답변 준비됨’으로 남겨 두니, 빠진 답을 채워서 보내 주세요.
+                    </>,
+                    <>맞는 규칙이 하나도 없으면 ‘답변 필요’로 남아요. 이건 직접 답해 주세요.</>,
+                    <>보낸 답장은 수신함에 ‘자동 발송됨’으로 남아요.</>,
+                  ]}
+                />
+                <p className="mt-2 text-gray-500">이럴 때 좋아요: 규칙이 충분히 쌓였고, 미리보기와 며칠 직접 보내 본 결과 거의 고칠 게 없을 때.</p>
+              </Mode>
               <Mode name="끔">메시지만 모으고 답장은 만들지 않아요.</Mode>
             </ul>
             <Tip>
-              처음 일주일은 <b>확인 후 발송</b>으로 답장이 잘 맞는지 보세요. 거의 고칠 게 없으면 그때 자동 발송을 켜도 돼요. 다른 공동 호스트가 같이 답하는 숙소는 답이 겹칠 수 있으니 자동 발송을 켜지 마세요.
+              처음 일주일은 <b>확인 후 발송</b>으로 답장이 잘 맞는지 보세요. 거의 고칠 게 없으면 그때 자동 발송을 켜면 돼요. 다른 공동 호스트가 같이 답하는 숙소는 답이 겹칠 수 있으니 자동 발송을 켜지 마세요.
             </Tip>
           </Step>
 
@@ -418,6 +461,9 @@ export default async function HostGuidePage() {
                 같은 게스트의 다음 메시지가 오거나 하루가 지나면 ‘앱에서 처리’로 옮겨져요. 바로 치우고 싶으면 [무시]를 누르세요.
               </Faq>
               <Faq q="다른 공동 호스트가 앱에서 답하면요?">{PRODUCT_NAME}이 알아보고 그 대화를 ‘앱에서 처리’로 옮겨요. 같은 질문에 또 답하지 않아요.</Faq>
+              <Faq q="자동 발송으로 잘못된 답이 나갔어요.">
+                한 번 나간 답장은 되돌릴 수 없어요. 에어비앤비 앱에서 바로 바른 내용을 보내 주시고, 그 규칙의 키워드나 답을 고쳐 주세요. 걱정되면 보내는 방식을 ‘확인 후 발송’으로 돌려 두세요.
+              </Faq>
               <Faq q="맞는 규칙이 없는 질문이 왔어요.">수신함에서 직접 답해 주세요. 자주 오는 질문이면 [이 메시지로 규칙 만들기]로 바로 규칙을 만들어 두세요.</Faq>
               <Faq q="메시지가 수신함에 안 들어와요.">
                 ① 2단계 초대가 끝났는지 ② 숙소 정보의 리스팅 제목이 에어비앤비 제목과 같은지 ③ 에어비앤비 앱에서 메시지를 먼저 읽지 않았는지 확인해 주세요. 보통 5분 안에 들어와요.
@@ -462,7 +508,7 @@ const TOC: [string, string][] = [
   ["s4", "잘 되는지 미리 보기"],
   ["s5", "맛집·장소 추천 관리하기"],
   ["s6", "수신함에서 답장 보내기"],
-  ["s7", "보내는 방식 고르기"],
+  ["s7", "보내는 방식 고르기 (직접 / 자동)"],
   ["s8", "자주 묻는 질문"],
   ["s9", "꼭 알아 두세요"],
 ];
@@ -529,6 +575,32 @@ function Check({ href, children }: { href: string; children: React.ReactNode }) 
         {children}
       </a>
     </li>
+  );
+}
+
+/** 첫 소개의 보내는 방법 카드. 누르면 그 단계로 간다. */
+function Way({ icon, name, href, children }: { icon: string; name: string; href: string; children: React.ReactNode }) {
+  return (
+    <a href={href} className="block rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 hover:border-rose-200 hover:bg-rose-50/50">
+      <div className="font-semibold text-gray-900">
+        <span className="mr-1">{icon}</span>
+        {name}
+      </div>
+      <div className="mt-0.5 text-sm text-gray-600">{children}</div>
+    </a>
+  );
+}
+
+function Steps({ items }: { items: React.ReactNode[] }) {
+  return (
+    <ol className="mt-1 space-y-1">
+      {items.map((item, i) => (
+        <li key={i} className="flex gap-2">
+          <span className="shrink-0 text-rose-500">{i + 1}.</span>
+          <span>{item}</span>
+        </li>
+      ))}
+    </ol>
   );
 }
 
