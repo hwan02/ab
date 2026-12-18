@@ -63,6 +63,9 @@ export default function EditPropertyPage({
       await removePhotoByUrl(supabase, formData.removedPhoto);
       const uploaded = formData.mainPhoto ? await uploadMainPhoto(supabase, user.id, formData.mainPhoto) : null;
       const mainUrl = uploaded ?? formData.existingPhoto;
+      // 폼은 첫 사진(메인)만 다룬다. 나머지 사진은 그대로 둔다.
+      const otherPhotos = (property?.photos ?? []).slice(1);
+      const photos = mainUrl ? [mainUrl, ...otherPhotos] : otherPhotos;
 
       const { error: updateError } = await supabase
         .from("properties")
@@ -72,7 +75,7 @@ export default function EditPropertyPage({
           address: formData.address || null,
           // 주소가 바뀌면 장소 수집 기준 좌표를 비워 다음 수집 때 다시 찾게 한다.
           ...((formData.address || null) !== (property?.address ?? null) ? { latitude: null, longitude: null } : {}),
-          photos: mainUrl ? [mainUrl] : null,
+          photos: photos.length ? photos : null,
           wifi_ssid: formData.wifi_ssid || null,
           wifi_password: formData.wifi_password || null,
           checkin_time: formData.checkin_time || null,
