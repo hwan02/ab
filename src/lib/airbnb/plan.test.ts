@@ -25,7 +25,7 @@ const RULES: ReplyRule[] = [
   rule("bus", ["버스", "bus"], 6),
   rule("stairs", ["계단", "엘리베이터", "stairs", "elevator"], 6),
   rule("bath", ["화장실", "욕실", "廁所"], 6),
-  rule("heat", ["난방", "暖氣", "地暖"], 6),
+  rule("heat", ["난방", "따뜻", "추워", "heating", "cold", "暖氣", "地暖"], 6),
   rule("thanks", ["감사합니다", "감사해요", "thank", "thanks", "okay", "알겠습니다"], -4),
   rule("hello", ["안녕하세요", "hello"], -5),
 ];
@@ -105,6 +105,25 @@ test("질문이 없으면 전처럼 가장 잘 맞는 규칙 하나", () => {
   assert.deepEqual(ids("안녕하세요?"), ["hello"]);
   assert.deepEqual(ids("네에 ㅎㅎ 아마 4-5시 사이 체크인할 것 같습니다!"), ["checkin"]);
   assert.deepEqual(ids("이미지가 전송됨"), []);
+});
+
+test("질문 없는 감사 메시지에 문장 속 낱말로 안내문을 보내지 않는다 (2026-12-19 사고)", () => {
+  const trisha = TRANSLATED(
+    "안녕하세요! 네, 매우 따뜻하게 잤습니다! 걱정해주시고 도움을 주셔서 대단히 감사합니다☺️\n그리고 새 거울을 주셔서 감사합니다! 방금 택배를 봤는데 지금 열어 볼게요.\n도움을 주셔서 정말 감사합니다!",
+    "Hello! Yes we slept very warmly! Thank you so much for your\nworry and your help☺️\nAnd thank you for the new mirror! We just saw the package\nand I’ll open it now.\nI really appreciate all your help!"
+  );
+  const p = planReply(trisha, RULES);
+  assert.deepEqual(p.matches.map((m) => m.rule.id), ["thanks"]);
+  assert.equal(p.hold, undefined);
+});
+
+test("질문 없이 인사말 아닌 키워드로만 걸리면 hold 를 달아 자동 발송하지 않는다", () => {
+  const p = planReply("방이 좀 추워서 담요 덮고 잤어요", RULES);
+  assert.deepEqual(p.matches.map((m) => m.rule.id), ["heat"]);
+  assert.ok(p.hold);
+  assert.equal(planReply("안녕하세요?", RULES).hold, undefined);
+  // 질문이면 지금처럼 답한다
+  assert.equal(planReply("난방은 어떻게 켜나요?", RULES).hold, undefined);
 });
 
 test("묶음 메일: 끝이 맞장구면 앞 질문은 이미 답한 것으로 본다", () => {

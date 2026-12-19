@@ -467,6 +467,7 @@ async function applyRules(supabase: Admin, mailId: string, properties: PropertyR
 
   if (property.auto_reply_mode !== "auto") return { kind: "ready", ruleName, text, note: pending };
   if (pending) return { kind: "ready", ruleName, text, note: `${pending} · 자동 발송 안 함` };
+  if (plan.hold) return { kind: "ready", ruleName, text, note: `${plan.hold} · 자동 발송 안 함` };
   if (!isAirbnbReplyAddress(mail.reply_to)) {
     return { kind: "ready", ruleName, text, note: "회신 주소가 아직 없음 (스레드 메일 대기)" };
   }

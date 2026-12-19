@@ -12,7 +12,10 @@
  * 3. 남은 메시지를 문장으로 나눠 질문 문장마다 규칙을 하나씩 고르고, 질문 순서대로 모두 답한다.
  *    인사말 키워드(감사합니다, okay, hello …)로만 걸린 규칙은 질문의 답으로 치지 않는다.
  *    규칙을 못 찾은 질문은 unanswered 로 돌려준다. 하나라도 있으면 자동 발송하지 않는다.
- * 4. 질문 문장이 없으면(인사, 도착 시간 알림 등) 전처럼 가장 잘 맞는 규칙 하나로 답한다.
+ * 4. 질문 문장이 없으면(인사, 도착 시간 알림 등) 가장 잘 맞는 규칙 하나로 답한다.
+ *    - 감사 인사가 든 메시지("따뜻하게 잘 잤어요, 감사합니다")는 인사말 키워드 규칙으로만 답한다.
+ *      문장 속 낱말("따뜻", "mirror")에 안내문이 붙어 나가지 않게 하려는 것이다.
+ *    - 그 밖에 인사말이 아닌 키워드로 걸린 답은 hold 를 달아 자동 발송하지 않는다.
  * 번역된 메시지는 한국어 번역과 원문을 따로 보고, 규칙 없는 질문이 적은 쪽(같으면 한국어 번역)을 쓴다.
  */
 
@@ -25,6 +28,11 @@ export interface ReplyPlan {
   matches: MatchResult[];
   /** 맞는 규칙이 없는 질문 문장. */
   unanswered: string[];
+  /**
+   * 질문이 없는데 인사말이 아닌 키워드로만 규칙이 걸린 경우의 사유. 있으면 자동 발송하지 않고 호스트 확인으로 넘긴다.
+   * 예: "따뜻하게 잘 잤어요, 감사합니다" 에 '따뜻' 키워드로 난방 안내가 나가던 사고(2026-12-19).
+   */
+  hold?: string;
 }
 
 const TRANSLATION_LABEL_RE = /원문에서 자동 번역된 메시지\s*[:：]?/;
@@ -170,6 +178,9 @@ const COURTESY_RE = new RegExp(
   "gi"
 );
 
+/** 감사 인사. 이게 든 질문 없는 메시지는 감사 답만 한다. */
+const GRATITUDE_RE = /감사|고맙|고마워|thank|thx|appreciate|谢谢|謝謝|感谢|感謝|多谢|多謝|ありがとう/i;
+
 /** 메시지 첫머리의 맞장구. 이걸로 시작하면 바로 앞 메시지들에는 호스트가 이미 답한 것으로 본다. */
 const ACK_START_RE =
   /^(?:(?:네|넵|넹|예)(?![가-힣])|알겠|알았|확인했|감사|고맙|고마워|ok\b|okay|noted|got it|thank|好的|收到|了解|明白|谢谢|謝謝|はい|わかりました|ありがとう)/i;
@@ -312,8 +323,21 @@ export function planReply(message: string, rules: ReplyRule[]): ReplyPlan {
   const results = candidates.map((c) => answerQuestions(c, rules, substantive));
 
   if (results.every((r) => r.questions === 0)) {
+    // 인사말 키워드만 남긴 규칙
+    const courtesyRules = rules.map((r) => ({ ...r, keywords: r.keywords.filter(isCourtesyKeyword) }));
+    if (GRATITUDE_RE.test(focus)) {
+      const m = matchRule(focus, courtesyRules);
+      return { focus, matches: m ? [m] : [], unanswered: [] };
+    }
     const m = matchRule(focus, rules);
-    return { focus, matches: m ? [m] : [], unanswered: [] };
+    if (!m) return { focus, matches: [], unanswered: [] };
+    const byCourtesy = m.matchedKeywords.every(isCourtesyKeyword);
+    return {
+      focus,
+      matches: [m],
+      unanswered: [],
+      hold: byCourtesy ? undefined : `질문 없는 메시지에 키워드(${m.matchedKeywords.join(", ")})만 걸림`,
+    };
   }
   const asked = results.filter((r) => r.questions > 0);
   const best = asked.reduce((a, b) => (b.unanswered.length < a.unanswered.length || (b.unanswered.length === a.unanswered.length && b.matches.length > a.matches.length) ? b : a));

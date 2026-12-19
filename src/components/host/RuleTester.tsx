@@ -105,7 +105,7 @@ export default function RuleTester({ propertyId, refreshKey = 0 }: { propertyId:
     const answerLang = plan.picked[0]?.answerLang ?? plan.detected;
     // 실제 발송과 같게 인사·번호·맺음말을 붙인다
     const text = composeReply(texts, answerLang, guestName.trim() || null);
-    return { rules: plan.picked.map((p) => p.rule), unanswered: plan.unanswered, text, detected: plan.detected, answerLang };
+    return { rules: plan.picked.map((p) => p.rule), unanswered: plan.unanswered, hold: plan.hold, text, detected: plan.detected, answerLang };
   }, [plan, property, guestName, food, groups, groupItems, booked, translated]);
 
   if (loading) return <div className="p-8 text-sm text-gray-500">불러오는 중...</div>;
@@ -157,6 +157,15 @@ export default function RuleTester({ propertyId, refreshKey = 0 }: { propertyId:
                     ))}
                   </ul>
                   <p className="mt-1 text-xs text-gray-500">이런 질문이 섞이면 자동 발송 모드여도 보내지 않고 수신함에 확인 대기로 둡니다.</p>
+                </dd>
+              </>
+            )}
+            {result.hold && (
+              <>
+                <dt className="text-gray-500">자동 발송</dt>
+                <dd className="text-amber-700">
+                  안 함 · {result.hold}
+                  <p className="mt-1 text-xs text-gray-500">질문이 없는 메시지라 키워드만으로 보내지 않고 수신함에 확인 대기로 둡니다.</p>
                 </dd>
               </>
             )}
