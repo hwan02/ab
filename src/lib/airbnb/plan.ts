@@ -33,6 +33,8 @@ export interface ReplyPlan {
    * 예: "따뜻하게 잘 잤어요, 감사합니다" 에 '따뜻' 키워드로 난방 안내가 나가던 사고(2026-12-19).
    */
   hold?: string;
+  /** 질문 없는 감사·근황 메시지. 규칙 답 대신 대화 맥락을 읽고 짧게 답할 수 있다(src/lib/airbnb/social.ts). */
+  social?: boolean;
 }
 
 const TRANSLATION_LABEL_RE = /원문에서 자동 번역된 메시지\s*[:：]?/;
@@ -327,7 +329,7 @@ export function planReply(message: string, rules: ReplyRule[]): ReplyPlan {
     const courtesyRules = rules.map((r) => ({ ...r, keywords: r.keywords.filter(isCourtesyKeyword) }));
     if (GRATITUDE_RE.test(focus)) {
       const m = matchRule(focus, courtesyRules);
-      return { focus, matches: m ? [m] : [], unanswered: [] };
+      return { focus, matches: m ? [m] : [], unanswered: [], social: true };
     }
     const m = matchRule(focus, rules);
     if (!m) return { focus, matches: [], unanswered: [] };

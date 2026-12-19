@@ -166,3 +166,8 @@ test("isHostOnly: 호스트가 보낸 메시지만 든 메일", () => {
   assert.equal(isHostOnly("엘리베이터 있나요?"), false);
   assert.equal(isHostOnly(null), false);
 });
+
+test("질문 없는 감사 메시지는 social 로 표시한다", () => {
+  assert.equal(planReply("새 거울 고마워요! 따뜻하게 잘 잤어요", RULES).social, true);
+  assert.equal(planReply("난방은 어떻게 켜나요?", RULES).social, undefined);
+});

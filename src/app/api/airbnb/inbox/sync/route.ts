@@ -25,8 +25,9 @@ import { fetchAirbnbMails } from "@/lib/airbnb/mail/imap";
 import { extractListingId, parseAirbnbMail, type ParsedAirbnbMail } from "@/lib/airbnb/mail/parse";
 import { isAirbnbReplyAddress, sendAirbnbReply } from "@/lib/airbnb/mail/smtp";
 import { detectLanguage, pickAnswerForLang, renderAnswer, type AnswerLang, type ReplyRule, withPhotoLink } from "@/lib/airbnb/rules";
-import { guestMessages, lastSender, planReply } from "@/lib/airbnb/plan";
+import { guestMessages, lastSender, planReply, threadMessages } from "@/lib/airbnb/plan";
 import { composeReply } from "@/lib/airbnb/compose";
+import { writeSocialReply, type ThreadTurn } from "@/lib/airbnb/social";
 import { matchProperty, twinKey, type MatchReason, type PropertyMatch, isInquiryThread } from "@/lib/airbnb/sync";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fillFoodVariables, hasFoodVariable, type FoodPlace } from "@/lib/food/places";
@@ -457,8 +458,10 @@ async function applyRules(supabase: Admin, mailId: string, properties: PropertyR
     const booked = !(await inquiryThread(supabase, mail));
     const lang = detectLanguage(plan.focus);
     const answers = await Promise.all(used.map((rule) => composeAnswer(supabase, rule, lang, mail, property, booked)));
+    // 질문 없는 감사·근황 메시지: 대화 맥락을 읽고 게스트가 한 말에 맞게 짧게 답한다. 실패하면 규칙 답.
+    const social = plan.social ? await writeSocialReply(plan.focus, await threadHistory(supabase, mail), lang, mail.guest_name) : null;
     // 인사·번호·맺음말을 붙여 한 통으로 (src/lib/airbnb/compose.ts)
-    text = composeReply(answers.map((a) => a.text), answers[0].lang, mail.guest_name);
+    text = social ?? composeReply(answers.map((a) => a.text), answers[0].lang, mail.guest_name);
     await supabase.from("airbnb_inbound_mails").update({ matched_rule_id: used[0].id, draft_reply: text, status: "drafted" }).eq("id", mail.id);
   }
   if (used.length === 0) return { kind: "needs_reply", note: pending };
@@ -515,6 +518,26 @@ async function applyRules(supabase: Admin, mailId: string, properties: PropertyR
   }
 
   return { kind: "auto_sent", ruleName, text };
+}
+
+/** 이 메일 앞의 같은 스레드 대화(게스트 메시지와 보낸 답). 오래된 것부터. */
+async function threadHistory(supabase: Admin, mail: MailRow): Promise<ThreadTurn[]> {
+  if (!mail.thread_id) return [];
+  const { data } = await supabase
+    .from("airbnb_inbound_mails")
+    .select("message_text, sent_reply, received_at")
+    .eq("thread_id", mail.thread_id)
+    .eq("kind", "message")
+    .neq("id", mail.id)
+    .lt("received_at", mail.received_at ?? new Date().toISOString())
+    .order("received_at", { ascending: false })
+    .limit(8);
+  const turns: ThreadTurn[] = [];
+  for (const r of ((data ?? []) as { message_text: string | null; sent_reply: string | null }[]).reverse()) {
+    for (const m of r.message_text ? threadMessages(r.message_text) : []) turns.push({ from: m.sender, text: m.text });
+    if (r.sent_reply) turns.push({ from: "host", text: r.sent_reply });
+  }
+  return turns;
 }
 
 /** 수신함에서 이만큼 지나도록 답변 필요로 남은 게스트 메시지는 앱에서 처리한 것으로 본다. */
