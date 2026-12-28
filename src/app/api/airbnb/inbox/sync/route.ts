@@ -56,6 +56,8 @@ interface PropertyRow {
 type Outcome =
   | { kind: "auto_sent"; ruleName: string; text: string }
   | { kind: "ready"; ruleName: string; text: string; note?: string }
+  /** 자동 발송 대기: 호스트가 직접 답할 틈을 두고 다음 동기화에서 보낸다(AUTO_SEND_DELAY_MS). */
+  | { kind: "waiting"; ruleName: string; text: string }
   | { kind: "needs_reply"; note?: string }
   | { kind: "skipped" };
 
@@ -260,6 +262,9 @@ async function run(opts: RunOptions) {
       outcomes.push({ mail: summarize(parsed), propertyId: property?.id ?? null, propertyName: property?.name ?? null, outcome, mapping });
     }
   }
+
+  // 기다리던 자동 발송: 그 사이 호스트가 직접 답했으면 보내지 않는다
+  await sendDue(supabase, propertyList, outcomes);
 
   await Promise.all(outcomes.map((o) => notifySlack(o)));
 
@@ -475,6 +480,15 @@ async function applyRules(supabase: Admin, mailId: string, properties: PropertyR
     return { kind: "ready", ruleName, text, note: "회신 주소가 아직 없음 (스레드 메일 대기)" };
   }
 
+  // 호스트가 앱에서 직접 답했으면(이 메시지 뒤 같은 스레드 메일에 호스트 메시지) 보내지 않는다.
+  // 같은 배치만 보던 hostRepliedAt 로는, 호스트 답 메일이 다음 동기화에 오면 놓쳤다(2026-12-28 식당 추천 중복).
+  if (await hostRepliedAfter(supabase, mail)) {
+    await markAnsweredByHost(supabase, mail);
+    return { kind: "skipped" };
+  }
+  // 게스트 메시지가 온 지 얼마 안 됐으면 호스트가 직접 답할 틈을 두고 다음 동기화에서 보낸다.
+  if (Date.now() - Date.parse(mail.received_at ?? "") < AUTO_SEND_DELAY_MS) return { kind: "waiting", ruleName, text };
+
   // 같은 스레드에 같은 규칙으로 1시간 내 두 번 보내지 않는다
   if (mail.thread_id) {
     const { data: dup } = await supabase
@@ -538,6 +552,58 @@ async function threadHistory(supabase: Admin, mail: MailRow): Promise<ThreadTurn
     if (r.sent_reply) turns.push({ from: "host", text: r.sent_reply });
   }
   return turns;
+}
+
+/** 자동 발송 전에 기다리는 시간. 이 사이 호스트가 앱에서 직접 답하면 보내지 않는다. */
+const AUTO_SEND_DELAY_MS = 10 * 60 * 1000;
+/** 이보다 오래 기다린 행은 sendDue 가 더 보지 않는다(밀린 동기화 뒤 뒤늦은 답이 나가지 않게). */
+const AUTO_SEND_MAX_AGE_MS = 2 * 60 * 60 * 1000;
+
+/** 이 메일보다 뒤에 온 같은 스레드 메일에 호스트(소유자·공동 호스트)가 보낸 메시지가 있는지. */
+async function hostRepliedAfter(supabase: Admin, mail: MailRow): Promise<boolean> {
+  if (!mail.thread_id || !mail.received_at) return false;
+  const { data } = await supabase
+    .from("airbnb_inbound_mails")
+    .select("message_text")
+    .eq("thread_id", mail.thread_id)
+    .eq("kind", "message")
+    .neq("id", mail.id)
+    .gt("received_at", mail.received_at);
+  return ((data ?? []) as { message_text: string | null }[]).some(
+    (r) => !!r.message_text && threadMessages(r.message_text).some((m) => m.sender === "host")
+  );
+}
+
+/** 자동 발송을 기다리던 행(drafted, 기다림 끝, 2시간 안)을 다시 보고, 보냈으면 알림 목록에 넣는다. */
+async function sendDue(supabase: Admin, properties: PropertyRow[], outcomes: Notification[]): Promise<void> {
+  const autoIds = properties.filter((p) => p.auto_reply_mode === "auto").map((p) => p.id);
+  if (autoIds.length === 0) return;
+  const now = Date.now();
+  const { data, error } = await supabase
+    .from("airbnb_inbound_mails")
+    .select("id, kind, guest_name, listing_name, message_text, snippet, thread_url, property_id")
+    .eq("kind", "message")
+    .eq("status", "drafted")
+    .eq("auto_sent", false)
+    .in("property_id", autoIds)
+    .lte("received_at", new Date(now - AUTO_SEND_DELAY_MS).toISOString())
+    .gte("received_at", new Date(now - AUTO_SEND_MAX_AGE_MS).toISOString())
+    .limit(50);
+  if (error) {
+    console.error("[airbnb sync] due query failed", error.message);
+    return;
+  }
+  for (const row of (data ?? []) as (Omit<UnmappedRow, "raw_text"> & { property_id: string })[]) {
+    const outcome = await applyRules(supabase, row.id, properties);
+    if (outcome.kind !== "auto_sent") continue;
+    const property = properties.find((p) => p.id === row.property_id);
+    outcomes.push({
+      mail: { kind: row.kind, guestName: row.guest_name, listingName: row.listing_name, messageText: row.message_text, snippet: row.snippet, threadUrl: row.thread_url },
+      propertyId: row.property_id,
+      propertyName: property?.name ?? null,
+      outcome,
+    });
+  }
 }
 
 /** 수신함에서 이만큼 지나도록 답변 필요로 남은 게스트 메시지는 앱에서 처리한 것으로 본다. */
@@ -661,6 +727,8 @@ async function notifySlack({ mail, propertyId, propertyName, outcome, mapping }:
     tail += `\n\n🤖 *${PRODUCT_NAME} 자동 발송됨* (규칙: ${outcome.ruleName})\n${outcome.text.slice(0, 600)}`;
   } else if (outcome.kind === "ready") {
     tail += `\n\n✍️ *답변 준비됨* (규칙: ${outcome.ruleName})${outcome.note ? ` · ${outcome.note}` : ""} — 수신함에서 확인 후 보내세요\n${outcome.text.slice(0, 600)}`;
+  } else if (outcome.kind === "waiting") {
+    tail += `\n\n⏳ *${Math.round(AUTO_SEND_DELAY_MS / 60000)}분 뒤 자동 발송 예정* (규칙: ${outcome.ruleName}) — 그 전에 직접 답하시면 보내지 않습니다\n${outcome.text.slice(0, 600)}`;
   } else if (outcome.kind === "needs_reply") {
     tail += `\n\n🙋 *답변 필요* — 매칭되는 규칙이 없습니다${outcome.note ? ` (${outcome.note})` : ""}`;
   }
