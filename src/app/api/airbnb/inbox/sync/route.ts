@@ -487,7 +487,7 @@ async function applyRules(supabase: Admin, mailId: string, properties: PropertyR
     return { kind: "skipped" };
   }
   // 게스트 메시지가 온 지 얼마 안 됐으면 호스트가 직접 답할 틈을 두고 다음 동기화에서 보낸다.
-  if (Date.now() - Date.parse(mail.received_at ?? "") < AUTO_SEND_DELAY_MS) return { kind: "waiting", ruleName, text };
+  if (AUTO_SEND_DELAY_MS > 0 && Date.now() - Date.parse(mail.received_at ?? "") < AUTO_SEND_DELAY_MS) return { kind: "waiting", ruleName, text };
 
   // 같은 스레드에 같은 규칙으로 1시간 내 두 번 보내지 않는다
   if (mail.thread_id) {
@@ -554,8 +554,12 @@ async function threadHistory(supabase: Admin, mail: MailRow): Promise<ThreadTurn
   return turns;
 }
 
-/** 자동 발송 전에 기다리는 시간. 이 사이 호스트가 앱에서 직접 답하면 보내지 않는다. */
-const AUTO_SEND_DELAY_MS = 10 * 60 * 1000;
+/**
+ * 자동 발송 전에 기다리는 시간. 0 = 바로 보낸다.
+ * 호스트가 에어비앤비 앱에서 보낸 답은 메일로 오지 않아(다음 게스트 메일에 "You:" 로만 붙음) 기다려도 알 수 없고,
+ * 기다리는 동안 호스트도 답해 겹치기만 했다(2026-12-30). 봇이 먼저 답해 호스트가 따로 답할 일이 없게 한다.
+ */
+const AUTO_SEND_DELAY_MS = 0;
 /** 이보다 오래 기다린 행은 sendDue 가 더 보지 않는다(밀린 동기화 뒤 뒤늦은 답이 나가지 않게). */
 const AUTO_SEND_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 
