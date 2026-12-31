@@ -213,6 +213,6 @@ test("withPhotoLink 는 사진이 있을 때만 언어별 라벨로 짧은 링�
   const { withPhotoLink } = await import("./rules.ts");
   assert.equal(withPhotoLink("답", { id: "abc", photo_url: null }, "https://x.app", "ko"), "답");
   assert.equal(withPhotoLink("답", { id: "abc", photo_url: "https://s/p.jpg" }, null, "ko"), "답");
-  assert.equal(withPhotoLink("답", { id: "abc", photo_url: "https://s/p.jpg" }, "https://x.app/", "ko"), "답\n\n사진: https://x.app/r/abc");
-  assert.equal(withPhotoLink("Hi", { id: "abc", photo_url: "https://s/p.jpg" }, "https://x.app", "en"), "Hi\n\nPhoto: https://x.app/r/abc");
+  assert.equal(withPhotoLink("답", { id: "abc", photo_url: "https://s/p.jpg" }, "https://x.app/", "ko"), "답\n\n사진: https://x.app/r/abc?lang=ko");
+  assert.equal(withPhotoLink("Hi", { id: "abc", photo_url: "https://s/p.jpg" }, "https://x.app", "en"), "Hi\n\nPhoto: https://x.app/r/abc?lang=en");
 });

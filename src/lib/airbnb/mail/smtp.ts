@@ -12,6 +12,7 @@
  */
 
 import nodemailer from "nodemailer";
+import { rewriteStorageLinks } from "@/lib/airbnb/photoLink";
 
 export interface ReplyInput {
   /** 원본 메일의 Reply-To (…@reply.airbnb.com) */
@@ -47,7 +48,8 @@ export async function sendAirbnbReply(input: ReplyInput): Promise<{ messageId: s
   if (!isAirbnbReplyAddress(input.to)) {
     throw new Error(`에어비앤비 회신 주소가 아닙니다: ${input.to}`);
   }
-  const text = input.text.trim();
+  // 마지막 안전장치: 우리 저장소 사진 주소(supabase.co)는 포포톡 주소로 바꿔 보낸다.
+  const text = rewriteStorageLinks(input.text.trim());
   if (!text) throw new Error("답장 본문이 비어 있습니다.");
 
   const cfg = smtpConfigFromEnv();

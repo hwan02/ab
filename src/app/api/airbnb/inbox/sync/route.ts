@@ -24,6 +24,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { fetchAirbnbMails } from "@/lib/airbnb/mail/imap";
 import { extractListingId, parseAirbnbMail, type ParsedAirbnbMail } from "@/lib/airbnb/mail/parse";
 import { isAirbnbReplyAddress, sendAirbnbReply } from "@/lib/airbnb/mail/smtp";
+import { photoBaseUrl } from "@/lib/airbnb/photoLink";
 import { detectLanguage, pickAnswerForLang, renderAnswer, type AnswerLang, type ReplyRule, withPhotoLink } from "@/lib/airbnb/rules";
 import { guestMessages, lastSender, planReply, threadMessages } from "@/lib/airbnb/plan";
 import { composeReply } from "@/lib/airbnb/compose";
@@ -690,7 +691,7 @@ async function composeAnswer(supabase: Admin, rule: ReplyRule, lang: AnswerLang,
     text = fillGroupVariables(text, groups, groupItems, places, answerLang, booked, translated);
   }
   if (rule.photo_url && booked) {
-    text = withPhotoLink(text, rule, appBaseUrl(), picked.answerLang);
+    text = withPhotoLink(text, rule, photoBaseUrl(), picked.answerLang);
   }
   return { text, lang: picked.answerLang };
 }
@@ -819,12 +820,6 @@ async function handleReplyFailure(
     );
   }
   return true;
-}
-
-function appBaseUrl(): string | null {
-  if (process.env.NEXT_PUBLIC_APP_URL) return process.env.NEXT_PUBLIC_APP_URL;
-  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
-  return null;
 }
 
 async function inquiryThread(supabase: Admin, mail: { thread_id: string | null; subject: string }): Promise<boolean> {
