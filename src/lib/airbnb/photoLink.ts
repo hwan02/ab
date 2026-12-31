@@ -13,8 +13,15 @@ export function photoBaseUrl(): string {
 }
 
 function storagePrefix(supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL): string | null {
-  if (!supabaseUrl) return null;
-  return `${supabaseUrl.replace(/\/$/, "")}/storage/v1/object/public/${PHOTO_BUCKET}/`;
+  if (!supabaseUrl?.trim()) return null;
+  // 환경변수 끝의 줄바꿈·빗금 같은 군더더기에 흔들리지 않게 origin 만 쓴다.
+  let origin: string;
+  try {
+    origin = new URL(supabaseUrl.trim()).origin;
+  } catch {
+    return null;
+  }
+  return `${origin}/storage/v1/object/public/${PHOTO_BUCKET}/`;
 }
 
 const SAFE_PATH_RE = /^[A-Za-z0-9][A-Za-z0-9._\-/]*$/;

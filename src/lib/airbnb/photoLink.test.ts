@@ -31,3 +31,7 @@ test("규칙 사진 링크는 포포톡 /r/<id>?lang= 주소", () => {
   assert.equal(out, "안내\n\n照片: https://popotalk.vercel.app/r/r1?lang=zh");
   assert.ok(!out.includes("supabase.co"));
 });
+
+test("환경변수 끝에 줄바꿈·빗금이 있어도 같은 저장소로 본다", () => {
+  assert.equal(storagePathFromUrl(`${PFX}u1/a.png`, `${SB}/\n`), "u1/a.png");
+});
