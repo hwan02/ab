@@ -45,12 +45,19 @@ export function storageUrl(path: string, supabaseUrl?: string): string | null {
   return prefix && isSafeStoragePath(path) ? prefix + path : null;
 }
 
-/** 글 안의 우리 저장소 사진 주소를 포포톡 주소(/p/<경로>)로 바꾼다. 발송 직전 마지막 안전장치. */
+const VIDEO_RE = /\.(mp4|mov|m4v|webm)$/i;
+
+/** 영상 파일 경로인지. 영상은 /v/ 페이지에서 재생한다. */
+export function isVideoPath(path: string): boolean {
+  return VIDEO_RE.test(path);
+}
+
+/** 글 안의 우리 저장소 주소를 포포톡 주소(사진 /p/, 영상 /v/)로 바꾼다. 발송 직전 마지막 안전장치. */
 export function rewriteStorageLinks(text: string, baseUrl = photoBaseUrl(), supabaseUrl?: string): string {
   const prefix = storagePrefix(supabaseUrl);
   if (!prefix) return text;
   const re = new RegExp(`${prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([A-Za-z0-9._\\-/]+)`, "g");
-  return text.replace(re, (whole, path: string) => (isSafeStoragePath(path) ? `${baseUrl.replace(/\/$/, "")}/p/${path}` : whole));
+  return text.replace(re, (whole, path: string) => (isSafeStoragePath(path) ? `${baseUrl.replace(/\/$/, "")}/${isVideoPath(path) ? "v" : "p"}/${path}` : whole));
 }
 
 /**

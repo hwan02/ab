@@ -35,3 +35,7 @@ test("규칙 사진 링크는 포포톡 /r/<id>?lang= 주소", () => {
 test("환경변수 끝에 줄바꿈·빗금이 있어도 같은 저장소로 본다", () => {
   assert.equal(storagePathFromUrl(`${PFX}u1/a.png`, `${SB}/\n`), "u1/a.png");
 });
+
+test("영상 주소는 포포톡 /v/ 주소로 바꾼다", () => {
+  assert.equal(rewriteStorageLinks(`영상: ${PFX}u1/1798-warehouse.mp4`, "https://popotalk.vercel.app", SB), "영상: https://popotalk.vercel.app/v/u1/1798-warehouse.mp4");
+});
