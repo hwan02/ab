@@ -9,7 +9,7 @@ export const PHOTO_BUCKET = "property-photos";
 
 /** 손님에게 보내는 링크의 기본 주소. */
 export function photoBaseUrl(): string {
-  return (process.env.NEXT_PUBLIC_APP_URL || "https://popotalk.vercel.app").replace(/\/$/, "");
+  return (process.env.NEXT_PUBLIC_APP_URL?.trim() || "https://popotalk.vercel.app").replace(/\/$/, "");
 }
 
 function storagePrefix(supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL): string | null {
